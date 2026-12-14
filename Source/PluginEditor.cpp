@@ -16,19 +16,6 @@ const juce_wchar kChordKeys[3][12] = {
     { 'W', 'X', 'C', 'V', 'B', 'N', ',', ';', ':', '!', 0, 0 }
 };
 
-// Windows : codes de touches virtuelles (position physique, clavier AZERTY français).
-// On évite ainsi toute traduction caractère -> touche, source de doubles déclenchements.
-const int kChordVK[3][12] = {
-    { 'A', 'Z', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 0xDD, 0xBA },
-    { 'Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 0xC0, 0xDC },
-    { 'W', 'X', 'C', 'V', 'B', 'N', 0xBC, 0xBE, 0xBF, 0xDF, 0, 0 }
-};
-
-// Rangée de chiffres : 1 2 3 4 5 6 7 8 9 0 ) =   (& é " ' ( - è _ ç à ) = en AZERTY)
-// JUCE (Windows) : avec ce drapeau, le code est utilisé tel quel comme touche virtuelle, sans traduction.
-const int kExtendedKey = 0x10000;
-
-const int kTopVK[12] = { 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0xDB, 0xBB };
 const juce_wchar kTopChars[12] = { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=' };
 
 // Pavé numérique : 12 touches de la strumplate + 0 (Auto Arp) et / (Hold)
@@ -39,11 +26,64 @@ const int kNumStrum[12] = {
     KeyPress::numberPadAdd, KeyPress::numberPadSubtract, KeyPress::numberPadMultiply
 };
 
+#if JUCE_WINDOWS
+// Position physique des touches (scancodes) : indépendant de la disposition du clavier,
+// une touche = exactement une note (plus de doublons '8' / '$').
+const int kChordSC[3][12] = {
+    { 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B },
+    { 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2B },
+    { 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0, 0 }
+};
+const int kTopSC[12] = { 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D };
+
+struct Win32Keys
+{
+    using GetAsyncKeyStateFn = short (__stdcall*) (int);
+    using MapVirtualKeyFn    = unsigned int (__stdcall*) (unsigned int, unsigned int);
+    using GetForegroundFn    = void* (__stdcall*) ();
+    using GetAncestorFn      = void* (__stdcall*) (void*, unsigned int);
+
+    Win32Keys()
+    {
+        lib.open ("user32.dll");
+        asyncState = (GetAsyncKeyStateFn) lib.getFunction ("GetAsyncKeyState");
+        mapVK      = (MapVirtualKeyFn)    lib.getFunction ("MapVirtualKeyW");
+        foreground = (GetForegroundFn)    lib.getFunction ("GetForegroundWindow");
+        ancestor   = (GetAncestorFn)      lib.getFunction ("GetAncestor");
+    }
+
+    bool scanDown (int sc) const
+    {
+        if (sc == 0 || asyncState == nullptr || mapVK == nullptr) return false;
+        const unsigned int vk = mapVK ((unsigned int) sc, 3 /* MAPVK_VSC_TO_VK_EX */);
+        return vk != 0 && (asyncState ((int) vk) & (short) 0x8000) != 0;
+    }
+
+    // vrai seulement si la fenêtre (racine) qui contient le plugin est la fenêtre active de Windows
+    bool windowIsForeground (Component& c) const
+    {
+        auto* peer = c.getPeer();
+        if (peer == nullptr || foreground == nullptr || ancestor == nullptr) return true;
+        void* h = peer->getNativeHandle();
+        void* root = ancestor (h, 2 /* GA_ROOT */);
+        void* fg = foreground();
+        return fg != nullptr && (fg == h || fg == root);
+    }
+
+    DynamicLibrary lib;
+    GetAsyncKeyStateFn asyncState = nullptr;
+    MapVirtualKeyFn mapVK = nullptr;
+    GetForegroundFn foreground = nullptr;
+    GetAncestorFn ancestor = nullptr;
+};
+
+Win32Keys& win32Keys() { static Win32Keys k; return k; }
+#endif
+
 bool chordKeyIsDown (int r, int c)
 {
 #if JUCE_WINDOWS
-    const int vk = kChordVK[r][c];
-    return vk != 0 && KeyPress::isKeyCurrentlyDown (vk | kExtendedKey);
+    return win32Keys().scanDown (kChordSC[r][c]);
 #else
     const auto ch = kChordKeys[r][c];
     return ch != 0 && KeyPress::isKeyCurrentlyDown ((int) ch);
@@ -53,7 +93,7 @@ bool chordKeyIsDown (int r, int c)
 bool topKeyIsDown (int k)
 {
 #if JUCE_WINDOWS
-    return KeyPress::isKeyCurrentlyDown (kTopVK[k] | kExtendedKey);
+    return win32Keys().scanDown (kTopSC[k]);
 #else
     return KeyPress::isKeyCurrentlyDown ((int) kTopChars[k]);
 #endif
@@ -636,6 +676,9 @@ bool OmniChordEditor::keyStateChanged (bool)       { return pollKeys(); }
 
 bool OmniChordEditor::pollKeys()
 {
+#if JUCE_WINDOWS
+    if (! win32Keys().windowIsForeground (*this)) { releaseAllKeys(); return false; }
+#endif
     // ne détourne pas les raccourcis de l'hôte (Ctrl / Alt / Cmd)
     const auto mods = ModifierKeys::getCurrentModifiersRealtime();
     if (mods.isCtrlDown() || mods.isAltDown() || mods.isCommandDown()) { releaseAllKeys(); return false; }
@@ -684,7 +727,10 @@ void OmniChordEditor::releaseAllKeys()
 void OmniChordEditor::timerCallback()
 {
     // Le clavier n'est lu que si le plugin a réellement le focus et que l'application est au premier plan.
-    const bool active = isShowing() && hasKeyboardFocus (true) && Process::isForegroundProcess();
+    bool active = isShowing() && hasKeyboardFocus (true) && Process::isForegroundProcess();
+#if JUCE_WINDOWS
+    active = active && win32Keys().windowIsForeground (*this);
+#endif
     if (active) pollKeys(); else releaseAllKeys();
 
     harpReadout.refresh(); chordReadout.refresh(); tempoReadout.refresh(); rhyReadout.refresh();

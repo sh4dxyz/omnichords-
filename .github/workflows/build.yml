@@ -1,4 +1,4 @@
-name: Build VST3 (Windows + macOS)
+name: Build VST3 (Windows)
 on:
   workflow_dispatch:
   push:
@@ -31,28 +31,6 @@ jobs:
           name: OmniChordFL-Windows
           path: OmniChordFL-Windows.zip
 
-  macos:
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-      - name: Configure
-        run: |
-          cmake --version
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 > cfg.log 2>&1 || { echo "::error::$(tail -n 25 cfg.log | tr '\n' '|')"; exit 1; }
-      - name: Build
-        run: |
-          cmake --build build --config Release --target OmniChordFL_VST3 --parallel > build.log 2>&1 || { echo "::error::$(grep -m 15 -E 'error' build.log | tr '\n' '|')"; exit 1; }
-      - name: Make .pkg installer
-        run: |
-          mkdir -p pkgroot/Library/Audio/Plug-Ins/VST3
-          cp -R "build/OmniChordFL_artefacts/Release/VST3/OmniChord FL.vst3" pkgroot/Library/Audio/Plug-Ins/VST3/
-          codesign --force --deep -s - "pkgroot/Library/Audio/Plug-Ins/VST3/OmniChord FL.vst3"
-          pkgbuild --root pkgroot --identifier com.omnichordfl.vst3 --version 0.1.0 --install-location / OmniChordFL-macOS.pkg
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OmniChordFL-macOS
-          path: OmniChordFL-macOS.pkg
-
   release:
     needs: [windows]
     runs-on: ubuntu-latest
@@ -66,17 +44,3 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: OmniChord FL build ${{ github.run_number }}
           files: dist/OmniChordFL-Windows.zip
-
-  release-mac:
-    needs: [release, macos]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: OmniChordFL-macOS
-          path: dist
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: OmniChord FL build ${{ github.run_number }}
-          files: dist/OmniChordFL-macOS.pkg
