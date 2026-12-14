@@ -15,7 +15,14 @@ jobs:
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build
-        run: cmake --build build --config Release --target OmniChordFL_VST3 --parallel
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target OmniChordFL_VST3 --parallel 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) {
+            $e = (Select-String -Path build.log -Pattern 'error' | Select-Object -First 15 | ForEach-Object { $_.Line.Trim() }) -join ' | '
+            Write-Output "::error::$e"
+            exit 1
+          }
       - name: Zip
         shell: pwsh
         run: Compress-Archive -Path "build/OmniChordFL_artefacts/Release/VST3/OmniChord FL.vst3" -DestinationPath OmniChordFL-Windows.zip
@@ -33,7 +40,8 @@ jobs:
           cmake --version
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 > cfg.log 2>&1 || { echo "::error::$(tail -n 25 cfg.log | tr '\n' '|')"; exit 1; }
       - name: Build
-        run: cmake --build build --config Release --target OmniChordFL_VST3 --parallel
+        run: |
+          cmake --build build --config Release --target OmniChordFL_VST3 --parallel > build.log 2>&1 || { echo "::error::$(grep -m 15 -E 'error' build.log | tr '\n' '|')"; exit 1; }
       - name: Make .pkg installer
         run: |
           mkdir -p pkgroot/Library/Audio/Plug-Ins/VST3
