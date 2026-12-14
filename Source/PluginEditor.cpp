@@ -106,22 +106,19 @@ Path makeBodyPath()
 {
     Path p;
     p.startNewSubPath (380.0f, 46.0f);
-    p.lineTo (912.0f, 83.0f);
-    p.cubicTo (1060.0f, 100.0f, 1150.0f, 125.0f, 1172.0f, 165.0f);
-    p.cubicTo (1182.0f, 190.0f, 1180.0f, 225.0f, 1173.0f, 244.0f);
-    p.lineTo (932.0f, 434.0f);
-    p.cubicTo (890.0f, 448.0f, 800.0f, 472.0f, 697.0f, 494.0f);
-    p.cubicTo (640.0f, 512.0f, 570.0f, 548.0f, 507.0f, 551.0f);
-    p.cubicTo (440.0f, 556.0f, 380.0f, 561.0f, 317.0f, 558.0f);
-    p.cubicTo (270.0f, 556.0f, 240.0f, 552.0f, 209.0f, 545.0f);
-    p.cubicTo (170.0f, 537.0f, 130.0f, 533.0f, 101.0f, 526.0f);
-    p.cubicTo (80.0f, 505.0f, 62.0f, 480.0f, 57.0f, 456.0f);
-    p.cubicTo (40.0f, 420.0f, 22.0f, 390.0f, 19.0f, 361.0f);
-    p.cubicTo (15.0f, 340.0f, 12.0f, 320.0f, 14.0f, 298.0f);
-    p.cubicTo (16.0f, 260.0f, 18.0f, 230.0f, 25.0f, 209.0f);
-    p.cubicTo (35.0f, 175.0f, 50.0f, 150.0f, 70.0f, 133.0f);
-    p.cubicTo (100.0f, 105.0f, 130.0f, 93.0f, 158.0f, 82.0f);
-    p.cubicTo (200.0f, 66.0f, 300.0f, 52.0f, 380.0f, 46.0f);
+    p.lineTo (912.0f, 68.0f);
+    p.cubicTo (1060.0f, 86.0f, 1150.0f, 115.0f, 1172.0f, 165.0f);
+    p.cubicTo (1186.0f, 195.0f, 1192.0f, 240.0f, 1186.0f, 285.0f);
+    p.lineTo (950.0f, 480.0f);
+    p.cubicTo (900.0f, 494.0f, 800.0f, 506.0f, 697.0f, 512.0f);
+    p.cubicTo (640.0f, 532.0f, 570.0f, 552.0f, 507.0f, 555.0f);
+    p.cubicTo (440.0f, 558.0f, 380.0f, 562.0f, 317.0f, 559.0f);
+    p.cubicTo (270.0f, 557.0f, 240.0f, 552.0f, 209.0f, 545.0f);
+    p.cubicTo (170.0f, 540.0f, 110.0f, 538.0f, 70.0f, 520.0f);
+    p.cubicTo (36.0f, 498.0f, 14.0f, 455.0f, 12.0f, 400.0f);
+    p.cubicTo (11.0f, 350.0f, 11.0f, 280.0f, 14.0f, 210.0f);
+    p.cubicTo (17.0f, 150.0f, 40.0f, 100.0f, 78.0f, 76.0f);
+    p.cubicTo (110.0f, 60.0f, 250.0f, 50.0f, 380.0f, 46.0f);
     p.closeSubPath();
     return p;
 }
@@ -930,16 +927,16 @@ void OmniChordEditor::paintBody (Graphics& g)
 
     // témoin d'alimentation
     {
-        ColourGradient led (Colour (0xffff6a5a), 54.0f, 492.0f, Colour (0xff5a0a0a), 59.0f, 497.0f, true);
+        ColourGradient led (Colour (0xffff6a5a), 77.0f, 491.0f, Colour (0xff5a0a0a), 82.0f, 496.0f, true);
         g.setGradientFill (led);
-        g.fillEllipse (50.0f, 489.0f, 9.0f, 9.0f);
+        g.fillEllipse (73.0f, 489.0f, 9.0f, 9.0f);
         g.setColour (Colours::black.withAlpha (0.5f));
-        g.drawEllipse (50.0f, 489.0f, 9.0f, 9.0f, 0.8f);
+        g.drawEllipse (73.0f, 489.0f, 9.0f, 9.0f, 0.8f);
         g.setColour (Colour (0xffff3b2b).withAlpha (0.10f));
-        g.fillEllipse (44.0f, 483.0f, 21.0f, 21.0f);
+        g.fillEllipse (67.0f, 483.0f, 21.0f, 21.0f);
         g.setColour (kNavy);
         g.setFont (Font (8.0f, Font::plain));
-        g.drawText ("POWER", Rectangle<float> (64.0f, 488.0f, 60.0f, 11.0f), Justification::centredLeft, false);
+        g.drawText ("POWER", Rectangle<float> (87.0f, 488.0f, 60.0f, 11.0f), Justification::centredLeft, false);
     }
 
     // ---- logo
