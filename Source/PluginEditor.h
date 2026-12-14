@@ -166,12 +166,13 @@ private:
     PadButton autoBtn { "AUTO ARP", juce::Colour (0xffe3dfd3) };
     PadButton recBtn { "REC STEMS", juce::Colour (0xffd9a3a8) };
     PadButton folderBtn { "FOLDER", juce::Colour (0xffe3dfd3) };
+    PadButton holdBtn { "HOLD", juce::Colour (0xfff2e24a) };
 
     Readout harpReadout, chordReadout, tempoReadout, rhyReadout;
 
     juce::ComboBox rateBox, patternBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rateAtt, patternAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt, holdAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt, holdAtt, holdBtnAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChordEditor)
 };

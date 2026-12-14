@@ -554,6 +554,9 @@ OmniChordEditor::OmniChordEditor (OmniChordProcessor& p)
     autoBtn.setClickingTogglesState (true);
     holdAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (a, "hold", memoryBtn);
     autoAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (a, "autoArp", autoBtn);
+    holdBtn.setClickingTogglesState (true);
+    holdBtnAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (a, "hold", holdBtn);
+    holdBtn.setGlyph ("HOLD");
     autoBtn.setGlyph ("AUTO ARP");
     recBtn.setGlyph ("REC STEMS");
     folderBtn.setGlyph ("FOLDER");
@@ -613,7 +616,7 @@ OmniChordEditor::OmniChordEditor (OmniChordProcessor& p)
                                                        &harpMinus, &harpPlus, &chordMinus, &chordPlus,
                                                        &tempoMinus, &tempoPlus, &rhyMinus, &rhyPlus,
                                                        &harpReadout, &chordReadout, &tempoReadout, &rhyReadout,
-                                                       &autoBtn, &recBtn, &folderBtn, &rateBox, &patternBox })
+                                                       &autoBtn, &recBtn, &folderBtn, &holdBtn, &rateBox, &patternBox })
         addAndMakeVisible (*c);
 
     // les enfants ne volent jamais le focus clavier : l'éditeur le garde pour jouer au clavier
@@ -816,6 +819,7 @@ void OmniChordEditor::resized()
     place (patternBox, 404.0f, 352.0f, 84.0f, 22.0f);
     place (recBtn, 500.0f, 352.0f, 100.0f, 22.0f);
     place (folderBtn, 606.0f, 352.0f, 60.0f, 22.0f);
+    place (holdBtn, 672.0f, 352.0f, 64.0f, 22.0f);
 
     bodyImg = Image (Image::ARGB, getWidth(), getHeight(), true);
     Graphics g (bodyImg);
