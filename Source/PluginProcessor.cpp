@@ -119,6 +119,11 @@ void OmniChordProcessor::startChord (int quality, int root, float vel)
 {
     for (auto& v : chordVoices) v.release();
     curQuality = quality; curRoot = root; chordSounding = true; arpStep = 0;
+    {
+        int col = 0;
+        for (int c = 0; c < 12; ++c) if (omni::kColumnRoots[c] == root % 12) col = c;
+        uiChordCell.store (jlimit (0, 2, quality) * 12 + col);
+    }
 
     const auto iv = omni::intervalsFor (quality);
     const int base = 48 + root;
@@ -133,6 +138,7 @@ void OmniChordProcessor::releaseChord()
 {
     for (auto& v : chordVoices) v.release();
     chordSounding = false;
+    uiChordCell.store (-1);
 }
 
 void OmniChordProcessor::arpNote (int midiNote, float vel)
@@ -142,6 +148,7 @@ void OmniChordProcessor::arpNote (int midiNote, float vel)
 
 void OmniChordProcessor::strum (int key, float vel)
 {
+    uiStrumMask.fetch_or (1u << (unsigned) jlimit (0, 31, key));
     const auto iv = omni::intervalsFor (curQuality);
     const int n = (int) iv.size();
     const int base = 48 + curRoot + 12 * pArpOctave;

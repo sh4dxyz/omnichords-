@@ -12,11 +12,11 @@ const Colour kNavy (0xff3f4a8c);
 // ----------------------------------------------------------------------------
 const juce_wchar kChordKeys[3][12] = {
     { 'A', 'Z', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '^', '$' },
-    { 'Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 0x00F9, '*' },
-    { 'W', 'X', 'C', 'V', 'B', 'N', ',', ';', ':', '!', 0, 0 }
+    { 'Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 0x00F9, 0x00B5 },
+    { 'W', 'X', 'C', 'V', 'B', 'N', ',', ';', ':', '=', 0, 0 }
 };
 
-const juce_wchar kTopChars[12] = { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=' };
+const juce_wchar kTopChars[12] = { '&', 0x00E9, '"', '\'', '(', 0x00A7, 0x00E8, '!', 0x00E7, 0x00E0, ')', '-' };
 
 // Pavé numérique : 12 touches de la strumplate + 0 (Auto Arp) et / (Hold)
 const int kNumStrum[12] = {
@@ -356,36 +356,42 @@ void ChordGrid::paint (Graphics& g)
         g.drawText (rowNames[r], Rectangle<float> (36.0f + kShear * cy, cy - 9.0f, kColX0 - 38.0f, 18.0f), Justification::centred, false);
     }
 
-    // boutons
-    const float bs = 25.0f;
+    // boutons (grandes touches, surlignées tant qu'elles sont enfoncées ou qu'elles sonnent)
+    const float bw = 29.5f, bh = 38.0f;
     for (int row = 0; row < 3; ++row)
         for (int col = 0; col < 12; ++col)
         {
             const int idx = row * 12 + col;
-            const bool on = (idx == pressed) || kb[idx];
-            Rectangle<float> cell (kColX0 + (float) col * kCw + (kCw - bs) * 0.5f, kRowY0 + (float) row * kRh + (kRh - bs) * 0.5f, bs, bs);
+            const bool on = (idx == pressed) || kb[idx] || (idx == sounding);
+            Rectangle<float> cell (kColX0 + (float) col * kCw + (kCw - bw) * 0.5f, kRowY0 + (float) row * kRh + (kRh - bh) * 0.5f, bw, bh);
             Path bp;
-            bp.addRoundedRectangle (cell, 3.5f);
+            bp.addRoundedRectangle (cell, 4.5f);
             bp.applyTransform (shear);
             const auto b = bp.getBounds();
+            const auto dy = on ? AffineTransform::translation (0.0f, 1.4f) : AffineTransform();
 
-            if (! on)
+            if (on)
+            {
+                g.setColour (Colour (0xffffb43a).withAlpha (0.35f));
+                g.strokePath (bp, PathStrokeType (5.0f));
+            }
+            else
             {
                 g.setColour (Colours::black.withAlpha (0.28f));
-                g.fillPath (bp, AffineTransform::translation (0.0f, 1.8f));
+                g.fillPath (bp, AffineTransform::translation (0.0f, 2.0f));
             }
-            const auto top = on ? Colour (0xffd2d6ea) : Colour (0xfffcf9f0);
-            const auto bot = on ? Colour (0xffaab0d2) : Colour (0xffd8d2c0);
+            const auto top = on ? Colour (0xffffd36b) : Colour (0xfffcf9f0);
+            const auto bot = on ? Colour (0xfff29a1f) : Colour (0xffd8d2c0);
             g.setGradientFill (ColourGradient (top, b.getX(), b.getY(), bot, b.getX(), b.getBottom(), false));
-            g.fillPath (bp, on ? AffineTransform::translation (0.0f, 1.2f) : AffineTransform());
-            g.setColour (kNavy.withAlpha (0.75f));
-            g.strokePath (bp, PathStrokeType (1.1f), on ? AffineTransform::translation (0.0f, 1.2f) : AffineTransform());
+            g.fillPath (bp, dy);
+            g.setColour (on ? Colour (0xff8a4b00) : kNavy.withAlpha (0.75f));
+            g.strokePath (bp, PathStrokeType (on ? 1.5f : 1.1f), dy);
 
             if (hints[idx].isNotEmpty())
             {
-                g.setColour (kNavy.withAlpha (on ? 0.9f : 0.35f));
-                g.setFont (Font (8.0f, Font::bold));
-                g.drawText (hints[idx], b.translated (0.0f, on ? 1.2f : 0.0f), Justification::centred, false);
+                g.setColour (on ? Colour (0xff5a2f00) : kNavy.withAlpha (0.4f));
+                g.setFont (Font (9.5f, Font::bold));
+                g.drawText (hints[idx], b.translated (0.0f, on ? 1.4f : 0.0f), Justification::centred, false);
             }
         }
 }
@@ -402,6 +408,7 @@ int StrumPlate::keyAt (int y) const
 
 void StrumPlate::trigger (int k)
 {
+    if (k < 0 || k >= omni::kNumStrumKeys) return;
     state.noteOn (1, omni::kStrumLow + k, 0.85f);
     state.noteOff (1, omni::kStrumLow + k, 0.0f);
     flash[k] = 1.0f;
@@ -413,6 +420,7 @@ void StrumPlate::trigger (int k)
 void StrumPlate::slide (int y)
 {
     const int idx = keyAt (y);
+    if (mouseHeld != idx) { if (mouseHeld >= 0) setHeld (mouseHeld, false); mouseHeld = idx; setHeld (idx, true); }
     if (lastIdx < 0) trigger (idx);
     else if (idx != lastIdx)
     {
@@ -427,7 +435,9 @@ void StrumPlate::slide (int y)
 void StrumPlate::timerCallback()
 {
     bool any = false;
-    for (auto& f : flash) if (f > 0.0f) { f = jmax (0.0f, f - 0.08f); any = true; }
+    for (int i = 0; i < omni::kNumStrumKeys; ++i)
+        if (held[i]) { if (flash[i] < 1.0f) { flash[i] = 1.0f; any = true; } }
+        else if (flash[i] > 0.0f) { flash[i] = jmax (0.0f, flash[i] - 0.06f); any = true; }
     if (any) repaint();
 }
 
@@ -446,18 +456,29 @@ void StrumPlate::paint (Graphics& g)
     for (int i = 0; i < omni::kNumStrumKeys; ++i)
     {
         const int key = omni::kNumStrumKeys - 1 - i;
-        Rectangle<float> bar (9.0f, 9.0f + (float) i * barH, 62.0f, barH);
-        const auto col = Colour (0xfffbe3a6).interpolatedWith (Colour (0xfff2a93b), flash[key]);
+        Rectangle<float> bar (9.0f, 9.0f + (float) i * barH, 74.0f, barH);
+        const auto col = Colour (0xfffbe3a6).interpolatedWith (Colour (0xffff8a1f), flash[key]);
         g.setGradientFill (ColourGradient (col.brighter (0.15f), bar.getX(), bar.getY(), col.darker (0.12f), bar.getX(), bar.getBottom(), false));
         g.fillRect (bar);
         g.setColour (Colours::black.withAlpha (0.55f));
         g.drawRect (bar, 0.9f);
         g.setColour (Colours::white.withAlpha (0.35f));
         g.drawLine (bar.getX() + 1.0f, bar.getY() + 1.2f, bar.getRight() - 1.0f, bar.getY() + 1.2f, 0.8f);
+        if (flash[key] > 0.3f)
+        {
+            g.setColour (Colour (0xffffb43a).withAlpha (0.45f * flash[key]));
+            g.drawRect (bar.expanded (1.5f), 2.5f);
+        }
+        if (hints[key].isNotEmpty())
+        {
+            g.setColour (kNavy.withAlpha (0.55f));
+            g.setFont (Font (11.0f, Font::bold));
+            g.drawText (hints[key], bar.reduced (4.0f, 0.0f), Justification::centredRight, false);
+        }
     }
 
     // poignée
-    Rectangle<float> h (90.0f, jlimit (0.0f, kRefH - 28.0f, handleY - 14.0f), 28.0f, 28.0f);
+    Rectangle<float> h (100.0f, jlimit (0.0f, kRefH - 28.0f, handleY - 14.0f), 28.0f, 28.0f);
     g.setColour (Colours::black.withAlpha (0.3f));
     g.fillRoundedRectangle (h.translated (0.0f, 2.0f), 3.0f);
     g.setGradientFill (ColourGradient (Colour (0xfffde9b4), h.getX(), h.getY(), Colour (0xffe6c887), h.getX(), h.getBottom(), false));
@@ -529,6 +550,7 @@ OmniChordEditor::OmniChordEditor (OmniChordProcessor& p)
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 12; ++c)
             if (kChordKeys[r][c] != 0) grid.hints[r * 12 + c] = String::charToString (kChordKeys[r][c]);
+    for (int k = 0; k < 12; ++k) plate.hints[k] = String::charToString (kTopChars[k]);
 
     // boutons à bascule liés aux paramètres
     memoryBtn.setClickingTogglesState (true);
@@ -706,6 +728,7 @@ bool OmniChordEditor::pollKeys()
 
         const bool top = topKeyIsDown (k);
         if (top != kbTop[k]) { kbTop[k] = top; if (top) plate.trigger (k); handled = true; }
+        plate.setHeld (k, kbTop[k] || kbNum[k]);
     }
 
     const bool d0 = KeyPress::isKeyCurrentlyDown (KeyPress::numberPad0);
@@ -720,6 +743,7 @@ void OmniChordEditor::releaseAllKeys()
     for (int i = 0; i < 36; ++i) if (kbChord[i]) { kbChord[i] = false; grid.keyUp (i); }
     for (auto& b : kbNum) b = false;
     for (auto& b : kbTop) b = false;
+    for (int k = 0; k < omni::kNumStrumKeys; ++k) plate.setHeld (k, false);
 }
 
 // ------------------------------------------------------------ minuterie
@@ -732,6 +756,9 @@ void OmniChordEditor::timerCallback()
     active = active && win32Keys().windowIsForeground (*this);
 #endif
     if (active) pollKeys(); else releaseAllKeys();
+
+    grid.setSounding (proc.uiChordCell.load());
+    plate.flashMask (proc.uiStrumMask.exchange (0));
 
     harpReadout.refresh(); chordReadout.refresh(); tempoReadout.refresh(); rhyReadout.refresh();
 

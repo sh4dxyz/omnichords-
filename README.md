@@ -24,8 +24,9 @@ Noms de notes au format FL Studio (C5 = do central = MIDI 60).
 
 ## Clavier de l'ordinateur
 Le plugin prend le focus clavier dès que la souris le survole (plus besoin de cliquer dans une zone).
-- Accords : `A Z E R T Y U I O P ^ $` (majeurs), `Q S D F G H J K L M ù *` (mineurs), `W X C V B N , ; : !` (7e).
-- Arpège : rangée de chiffres au-dessus des lettres (`& é " ' ( - è _ ç à ) =` en AZERTY) **ou** pavé numérique.
+- Accords (clavier AZERTY, par position physique) : majeurs `A Z E R T Y U I O P ^ $`, mineurs `Q S D F G H J K L M ù µ`, 7e `W X C V B N , ; : =`.
+- Arpège : rangée de chiffres `& é " ' ( § è ! ç à ) -` **ou** pavé numérique. Les notes s'accordent toujours à l'accord maintenu.
+- Les touches enfoncées (clavier, souris ou MIDI de FL) s'allument sur l'interface.
 - Le clavier n'est lu que lorsque la fenêtre du plugin a le focus (un clic ou le survol suffit) ; il est relâché dès que tu quittes FL.
 - Pavé numérique `0` = Auto Arp, `/` = Hold.
 

@@ -90,6 +90,10 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState uiKeys; // notes envoyées par l'interface
 
+    // État lu par l'interface (réagit aussi aux notes MIDI venant de FL)
+    std::atomic<int>      uiChordCell { -1 };  // 0..35 = ligne * 12 + colonne, -1 = aucun accord
+    std::atomic<uint32_t> uiStrumMask { 0 };   // bit k = touche k de la strumplate jouée depuis la dernière lecture
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 

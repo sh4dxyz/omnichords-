@@ -49,6 +49,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override { releaseCell(); }
     void keyDown (int idx);
     void keyUp (int idx);
+    void setSounding (int idx) { if (idx != sounding) { sounding = idx; repaint(); } }
 
     static constexpr float kRefW = 500.0f, kRefH = 176.0f;
 
@@ -59,7 +60,7 @@ private:
     void releaseCell();
 
     juce::MidiKeyboardState& state;
-    int pressed = -1;
+    int pressed = -1, sounding = -1;
     bool kb[36] {};
 };
 
@@ -71,8 +72,15 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent& e) override { slide (e.y); }
     void mouseDrag (const juce::MouseEvent& e) override { slide (e.y); }
-    void mouseUp (const juce::MouseEvent&) override { lastIdx = -1; }
+    void mouseUp (const juce::MouseEvent&) override { lastIdx = -1; if (mouseHeld >= 0) setHeld (mouseHeld, false); mouseHeld = -1; repaint(); }
     void trigger (int k);
+    void setHeld (int k, bool h) { if (k >= 0 && k < omni::kNumStrumKeys) held[k] = h; }
+    void flashMask (uint32_t m)
+    {
+        for (int k = 0; k < omni::kNumStrumKeys; ++k) if (m & (1u << (unsigned) k)) flash[k] = 1.0f;
+        if (m != 0) repaint();
+    }
+    juce::String hints[omni::kNumStrumKeys];
 
     static constexpr float kRefW = 139.0f, kRefH = 325.0f;
 
@@ -83,8 +91,9 @@ private:
 
     juce::MidiKeyboardState& state;
     float flash[omni::kNumStrumKeys] {};
+    bool held[omni::kNumStrumKeys] {};
     float handleY = 150.0f;
-    int lastIdx = -1;
+    int lastIdx = -1, mouseHeld = -1;
 };
 
 // Poignée pour glisser les derniers fichiers enregistrés vers FL Studio.
