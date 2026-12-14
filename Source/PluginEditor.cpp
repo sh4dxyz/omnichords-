@@ -2,19 +2,241 @@
 
 using namespace juce;
 
-static const Colour kBg     (0xff17171d);
-static const Colour kPanel  (0xff22222b);
-static const Colour kRow[3] = { Colour (0xffe8a33d), Colour (0xff4aa3df), Colour (0xffd45a7a) };
+namespace
+{
+const Colour kNavy (0xff3f4a8c);
 
-// ---------------------------------------------------------------- ChordGrid
+// ----------------------------------------------------------------------------
+// Clavier de l'ordinateur
+// Rangée 1 = accords majeurs, rangée 2 = mineurs, rangée 3 = septièmes (AZERTY).
+// ----------------------------------------------------------------------------
+const juce_wchar kChordKeys[3][12] = {
+    { 'A', 'Z', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '^', '$' },
+    { 'Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 0x00F9, '*' },
+    { 'W', 'X', 'C', 'V', 'B', 'N', ',', ';', ':', '!', 0, 0 }
+};
+
+// Windows : codes de touches virtuelles (position physique, clavier AZERTY français).
+// On évite ainsi toute traduction caractère -> touche, source de doubles déclenchements.
+const int kChordVK[3][12] = {
+    { 'A', 'Z', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 0xDD, 0xBA },
+    { 'Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 0xC0, 0xDC },
+    { 'W', 'X', 'C', 'V', 'B', 'N', 0xBC, 0xBE, 0xBF, 0xDF, 0, 0 }
+};
+
+// Rangée de chiffres : 1 2 3 4 5 6 7 8 9 0 ) =   (& é " ' ( - è _ ç à ) = en AZERTY)
+// JUCE (Windows) : avec ce drapeau, le code est utilisé tel quel comme touche virtuelle, sans traduction.
+const int kExtendedKey = 0x10000;
+
+const int kTopVK[12] = { 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0xDB, 0xBB };
+const juce_wchar kTopChars[12] = { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=' };
+
+// Pavé numérique : 12 touches de la strumplate + 0 (Auto Arp) et / (Hold)
+const int kNumStrum[12] = {
+    KeyPress::numberPad1, KeyPress::numberPad2, KeyPress::numberPad3,
+    KeyPress::numberPad4, KeyPress::numberPad5, KeyPress::numberPad6,
+    KeyPress::numberPad7, KeyPress::numberPad8, KeyPress::numberPad9,
+    KeyPress::numberPadAdd, KeyPress::numberPadSubtract, KeyPress::numberPadMultiply
+};
+
+bool chordKeyIsDown (int r, int c)
+{
+#if JUCE_WINDOWS
+    const int vk = kChordVK[r][c];
+    return vk != 0 && KeyPress::isKeyCurrentlyDown (vk | kExtendedKey);
+#else
+    const auto ch = kChordKeys[r][c];
+    return ch != 0 && KeyPress::isKeyCurrentlyDown ((int) ch);
+#endif
+}
+
+bool topKeyIsDown (int k)
+{
+#if JUCE_WINDOWS
+    return KeyPress::isKeyCurrentlyDown (kTopVK[k] | kExtendedKey);
+#else
+    return KeyPress::isKeyCurrentlyDown ((int) kTopChars[k]);
+#endif
+}
+
+// ----------------------------------------------------------------------------
+// Géométrie de référence (la fenêtre fait 1200 x 600 unités, mises à l'échelle)
+// ----------------------------------------------------------------------------
+Path makeBodyPath()
+{
+    Path p;
+    p.startNewSubPath (380.0f, 46.0f);
+    p.lineTo (912.0f, 83.0f);
+    p.cubicTo (1060.0f, 100.0f, 1150.0f, 125.0f, 1172.0f, 165.0f);
+    p.cubicTo (1182.0f, 190.0f, 1180.0f, 225.0f, 1173.0f, 244.0f);
+    p.lineTo (932.0f, 434.0f);
+    p.cubicTo (890.0f, 448.0f, 800.0f, 472.0f, 697.0f, 494.0f);
+    p.cubicTo (640.0f, 512.0f, 570.0f, 548.0f, 507.0f, 551.0f);
+    p.cubicTo (440.0f, 556.0f, 380.0f, 561.0f, 317.0f, 558.0f);
+    p.cubicTo (270.0f, 556.0f, 240.0f, 552.0f, 209.0f, 545.0f);
+    p.cubicTo (170.0f, 537.0f, 130.0f, 533.0f, 101.0f, 526.0f);
+    p.cubicTo (80.0f, 505.0f, 62.0f, 480.0f, 57.0f, 456.0f);
+    p.cubicTo (40.0f, 420.0f, 22.0f, 390.0f, 19.0f, 361.0f);
+    p.cubicTo (15.0f, 340.0f, 12.0f, 320.0f, 14.0f, 298.0f);
+    p.cubicTo (16.0f, 260.0f, 18.0f, 230.0f, 25.0f, 209.0f);
+    p.cubicTo (35.0f, 175.0f, 50.0f, 150.0f, 70.0f, 133.0f);
+    p.cubicTo (100.0f, 105.0f, 130.0f, 93.0f, 158.0f, 82.0f);
+    p.cubicTo (200.0f, 66.0f, 300.0f, 52.0f, 380.0f, 46.0f);
+    p.closeSubPath();
+    return p;
+}
+
+Path makeSpeakerPath()
+{
+    Path sp;
+    sp.startNewSubPath (936.0f, 96.0f);
+    sp.lineTo (1105.0f, 142.0f);
+    sp.quadTo (1176.0f, 162.0f, 1177.0f, 232.0f);
+    sp.quadTo (1174.0f, 282.0f, 1140.0f, 300.0f);
+    sp.lineTo (936.0f, 406.0f);
+    sp.closeSubPath();
+    return sp;
+}
+
+const Rectangle<float> kPanelLeftTop (40.0f, 85.0f, 211.0f, 137.0f);
+const Rectangle<float> kPanelRhythm  (22.0f, 226.0f, 229.0f, 140.0f);
+const Rectangle<float> kPanelSound   (40.0f, 370.0f, 211.0f, 137.0f);
+const Rectangle<float> kPanelStrum   (772.0f, 84.0f, 157.0f, 345.0f);
+
+const float kKnobX[5]   = { 68.0f, 107.0f, 146.0f, 185.0f, 224.0f };
+const float kKnobCY[2]  = { 400.0f, 455.0f };
+}
+
+// ============================================================ OmniLookAndFeel
+
+OmniLookAndFeel::OmniLookAndFeel()
+{
+    setColour (PopupMenu::backgroundColourId, Colour (0xfff1ecdf));
+    setColour (PopupMenu::textColourId, kNavy);
+    setColour (PopupMenu::highlightedBackgroundColourId, kNavy);
+    setColour (PopupMenu::highlightedTextColourId, Colours::white);
+    setColour (ComboBox::backgroundColourId, Colour (0xffe9e4d6));
+    setColour (ComboBox::textColourId, kNavy);
+    setColour (ComboBox::outlineColourId, Colour (0xff8b90b5));
+    setColour (ComboBox::arrowColourId, kNavy);
+}
+
+void OmniLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos,
+                                        float startAngle, float endAngle, Slider&)
+{
+    const float d = jmax (8.0f, (float) jmin (w, h) - 10.0f);
+    const auto c = Rectangle<float> ((float) x, (float) y, (float) w, (float) h).getCentre();
+    Rectangle<float> r (d, d);
+    r.setCentre (c);
+    const float ang = startAngle + pos * (endAngle - startAngle);
+
+    // repères autour du bouton
+    g.setColour (kNavy.withAlpha (0.45f));
+    for (int i = 0; i <= 8; ++i)
+    {
+        const float a = startAngle + (endAngle - startAngle) * (float) i / 8.0f;
+        const float r1 = d * 0.5f + 1.5f, r2 = r1 + 2.2f;
+        g.drawLine (c.x + std::sin (a) * r1, c.y - std::cos (a) * r1,
+                    c.x + std::sin (a) * r2, c.y - std::cos (a) * r2, 0.8f);
+    }
+
+    // ombre + jupe
+    g.setColour (Colours::black.withAlpha (0.35f));
+    g.fillEllipse (r.translated (0.0f, 1.8f).expanded (0.6f));
+    g.setGradientFill (ColourGradient (Colour (0xfff4efe3), r.getX(), r.getY(), Colour (0xffb7b09d), r.getRight(), r.getBottom(), false));
+    g.fillEllipse (r);
+
+    // capuchon
+    auto cap = r.reduced (d * 0.13f);
+    g.setGradientFill (ColourGradient (Colour (0xfffbf8ee), cap.getX(), cap.getY(), Colour (0xffc9c2b0), cap.getRight(), cap.getBottom(), false));
+    g.fillEllipse (cap);
+    g.setColour (kNavy.withAlpha (0.35f));
+    g.drawEllipse (r, 0.8f);
+
+    // repère
+    Path ind;
+    ind.addRoundedRectangle (-1.1f, -d * 0.5f + 1.5f, 2.2f, d * 0.30f, 1.0f);
+    g.setColour (kNavy);
+    g.fillPath (ind, AffineTransform::rotation (ang).translated (c.x, c.y));
+}
+
+// ============================================================ PadButton
+
+PadButton::PadButton (const String& name, Colour c, float corner)
+    : Button (name), colour (c), cornerSize (corner)
+{
+}
+
+void PadButton::paintButton (Graphics& g, bool over, bool down)
+{
+    auto r = getLocalBounds().toFloat().reduced (2.0f);
+    const bool on = getToggleState();
+    const bool pushed = down || on;
+
+    if (! pushed)
+    {
+        g.setColour (Colours::black.withAlpha (0.30f));
+        g.fillRoundedRectangle (r.translated (0.0f, 2.0f), cornerSize);
+    }
+
+    auto face = pushed ? r.translated (0.0f, 1.2f) : r;
+    Colour c = colour;
+    if (on) c = c.darker (0.10f).withMultipliedSaturation (1.3f);
+    if (over && ! pushed) c = c.brighter (0.06f);
+
+    g.setGradientFill (ColourGradient (c.brighter (0.35f), face.getX(), face.getY(),
+                                       c.darker (pushed ? 0.25f : 0.12f), face.getX(), face.getBottom(), false));
+    g.fillRoundedRectangle (face, cornerSize);
+    g.setColour (Colours::white.withAlpha (pushed ? 0.15f : 0.55f));
+    g.drawRoundedRectangle (face.reduced (0.8f), cornerSize, 1.0f);
+    g.setColour (kNavy.withAlpha (0.55f));
+    g.drawRoundedRectangle (face, cornerSize, 0.9f);
+
+    if (glyph.isNotEmpty())
+    {
+        g.setColour (kNavy);
+        g.setFont (Font (jlimit (7.5f, 12.5f, face.getHeight() * 0.52f), Font::bold));
+        g.drawText (glyph, face.toNearestInt(), Justification::centred);
+    }
+}
+
+// ============================================================ Readout
+
+void Readout::refresh()
+{
+    const auto s = get ? get() : String();
+    if (s != shown) { shown = s; repaint(); }
+}
+
+void Readout::paint (Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (Colour (0xff111812));
+    g.fillRoundedRectangle (r, 3.0f);
+    g.setColour (Colours::black.withAlpha (0.5f));
+    g.drawRoundedRectangle (r, 3.0f, 1.0f);
+    g.setColour (Colour (0xff9be08a));
+    g.setFont (Font (Font::getDefaultMonospacedFontName(), jmax (8.0f, r.getHeight() * 0.62f), Font::bold));
+    g.drawText (shown, r.toNearestInt(), Justification::centred);
+    g.setColour (Colours::white.withAlpha (0.07f));
+    g.fillRoundedRectangle (r.withHeight (r.getHeight() * 0.45f), 3.0f);
+}
+
+// ============================================================ ChordGrid
+
+namespace
+{
+constexpr float kShear = 0.12f;
+constexpr float kColX0 = 74.0f, kCw = 33.0f, kRowY0 = 34.0f, kRh = 46.0f;
+}
 
 int ChordGrid::cellAt (Point<int> p) const
 {
-    auto r = getLocalBounds().reduced (4);
-    if (! r.contains (p)) return -1;
-    const int col = jlimit (0, 11, (p.x - r.getX()) * 12 / jmax (1, r.getWidth()));
-    const int row = jlimit (0, 2,  (p.y - r.getY()) * 3  / jmax (1, r.getHeight()));
-    return row * 12 + col;
+    const float sc = (float) getWidth() / kRefW;
+    const float x = (float) p.x / sc, y = (float) p.y / sc;
+    const float ux = x - kShear * y;
+    if (ux < kColX0 || ux >= kColX0 + 12.0f * kCw || y < kRowY0 || y >= kRowY0 + 3.0f * kRh) return -1;
+    return (int) ((y - kRowY0) / kRh) * 12 + (int) ((ux - kColX0) / kCw);
 }
 
 int ChordGrid::noteFor (int idx) const
@@ -53,31 +275,89 @@ void ChordGrid::releaseCell()
 
 void ChordGrid::paint (Graphics& g)
 {
-    auto r = getLocalBounds().reduced (4);
-    const float cw = r.getWidth() / 12.0f, ch = r.getHeight() / 3.0f;
-    g.setFont (Font (15.0f, Font::bold));
+    const float sc = (float) getWidth() / kRefW;
+    g.addTransform (AffineTransform::scale (sc));
+    const auto shear = AffineTransform::shear (kShear, 0.0f);
+
+    // plaque
+    Path plate;
+    plate.addRoundedRectangle (34.0f, 3.0f, kColX0 + 12.0f * kCw - 34.0f + 6.0f, 170.0f, 10.0f);
+    plate.applyTransform (shear);
+    g.setColour (Colour (0xffeee9db));
+    g.fillPath (plate);
+    g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.10f), 0.0f, 0.0f, Colours::transparentBlack, 0.0f, 30.0f, false));
+    g.fillPath (plate);
+    g.setColour (kNavy.withAlpha (0.85f));
+    g.strokePath (plate, PathStrokeType (1.3f));
+
+    // séparateurs de colonnes inclinés
+    g.setColour (kNavy.withAlpha (0.5f));
+    for (int c = 0; c <= 12; ++c)
+    {
+        const float x = kColX0 + (float) c * kCw;
+        g.drawLine (x + kShear * 3.0f, 3.0f, x + kShear * 173.0f, 173.0f, 0.9f);
+    }
+
+    // noms des colonnes
+    g.setColour (kNavy);
+    g.setFont (Font (11.0f, Font::bold));
+    for (int c = 0; c < 12; ++c)
+    {
+        const float cx = kColX0 + ((float) c + 0.5f) * kCw + kShear * 15.0f;
+        g.drawText (omni::kRootNames[omni::kColumnRoots[c]], Rectangle<float> (cx - 16.0f, 6.0f, 32.0f, 18.0f), Justification::centred, false);
+    }
+
+    // noms des lignes
+    static const char* rowNames[3] = { "MAJOR", "MINOR", "7TH" };
+    g.setFont (Font (9.0f, Font::bold));
+    for (int r = 0; r < 3; ++r)
+    {
+        const float cy = kRowY0 + ((float) r + 0.5f) * kRh;
+        g.drawText (rowNames[r], Rectangle<float> (36.0f + kShear * cy, cy - 9.0f, kColX0 - 38.0f, 18.0f), Justification::centred, false);
+    }
+
+    // boutons
+    const float bs = 25.0f;
     for (int row = 0; row < 3; ++row)
         for (int col = 0; col < 12; ++col)
         {
-            auto cell = Rectangle<float> (r.getX() + col * cw, r.getY() + row * ch, cw, ch).reduced (3.0f);
-            const bool on = (row * 12 + col) == pressed || kb[row * 12 + col];
-            g.setColour (on ? kRow[row].brighter (0.5f) : kRow[row].withAlpha (0.78f));
-            g.fillRoundedRectangle (cell, 7.0f);
-            g.setColour (Colours::black.withAlpha (0.35f));
-            g.drawRoundedRectangle (cell, 7.0f, 1.5f);
-            g.setColour (Colours::black.withAlpha (0.85f));
-            const int root = omni::kColumnRoots[col];
-            g.drawText (String (omni::kRootNames[root]) + omni::kQualitySuffix[row], cell.toNearestInt(), Justification::centred);
+            const int idx = row * 12 + col;
+            const bool on = (idx == pressed) || kb[idx];
+            Rectangle<float> cell (kColX0 + (float) col * kCw + (kCw - bs) * 0.5f, kRowY0 + (float) row * kRh + (kRh - bs) * 0.5f, bs, bs);
+            Path bp;
+            bp.addRoundedRectangle (cell, 3.5f);
+            bp.applyTransform (shear);
+            const auto b = bp.getBounds();
+
+            if (! on)
+            {
+                g.setColour (Colours::black.withAlpha (0.28f));
+                g.fillPath (bp, AffineTransform::translation (0.0f, 1.8f));
+            }
+            const auto top = on ? Colour (0xffd2d6ea) : Colour (0xfffcf9f0);
+            const auto bot = on ? Colour (0xffaab0d2) : Colour (0xffd8d2c0);
+            g.setGradientFill (ColourGradient (top, b.getX(), b.getY(), bot, b.getX(), b.getBottom(), false));
+            g.fillPath (bp, on ? AffineTransform::translation (0.0f, 1.2f) : AffineTransform());
+            g.setColour (kNavy.withAlpha (0.75f));
+            g.strokePath (bp, PathStrokeType (1.1f), on ? AffineTransform::translation (0.0f, 1.2f) : AffineTransform());
+
+            if (hints[idx].isNotEmpty())
+            {
+                g.setColour (kNavy.withAlpha (on ? 0.9f : 0.35f));
+                g.setFont (Font (8.0f, Font::bold));
+                g.drawText (hints[idx], b.translated (0.0f, on ? 1.2f : 0.0f), Justification::centred, false);
+            }
         }
 }
 
-// ---------------------------------------------------------------- StrumPlate
+// ============================================================ StrumPlate
 
-int StrumPlate::keyAt (int x) const
+int StrumPlate::keyAt (int y) const
 {
-    auto r = getLocalBounds().reduced (4);
-    if (x < r.getX() || x >= r.getRight()) return -1;
-    return jlimit (0, omni::kNumStrumKeys - 1, (x - r.getX()) * omni::kNumStrumKeys / jmax (1, r.getWidth()));
+    const float sc = (float) getWidth() / kRefW;
+    const float barH = (kRefH - 18.0f) / (float) omni::kNumStrumKeys;
+    const int i = jlimit (0, omni::kNumStrumKeys - 1, (int) std::floor (((float) y / sc - 9.0f) / barH));
+    return omni::kNumStrumKeys - 1 - i;
 }
 
 void StrumPlate::trigger (int k)
@@ -85,12 +365,14 @@ void StrumPlate::trigger (int k)
     state.noteOn (1, omni::kStrumLow + k, 0.85f);
     state.noteOff (1, omni::kStrumLow + k, 0.0f);
     flash[k] = 1.0f;
+    const float barH = (kRefH - 18.0f) / (float) omni::kNumStrumKeys;
+    handleY = 9.0f + ((float) (omni::kNumStrumKeys - 1 - k) + 0.5f) * barH;
+    repaint();
 }
 
-void StrumPlate::slide (int x)
+void StrumPlate::slide (int y)
 {
-    const int idx = keyAt (x);
-    if (idx < 0) return;
+    const int idx = keyAt (y);
     if (lastIdx < 0) trigger (idx);
     else if (idx != lastIdx)
     {
@@ -98,6 +380,8 @@ void StrumPlate::slide (int x)
         for (int k = lastIdx + step; k != idx + step; k += step) trigger (k);
     }
     lastIdx = idx;
+    const float sc = (float) getWidth() / kRefW;
+    handleY = jlimit (9.0f, kRefH - 9.0f, (float) y / sc);
 }
 
 void StrumPlate::timerCallback()
@@ -109,29 +393,53 @@ void StrumPlate::timerCallback()
 
 void StrumPlate::paint (Graphics& g)
 {
-    auto r = getLocalBounds().reduced (4).toFloat();
-    g.setColour (Colour (0xff0d0d11));
-    g.fillRoundedRectangle (r.expanded (3.0f), 10.0f);
-    const float kw = r.getWidth() / omni::kNumStrumKeys;
-    for (int k = 0; k < omni::kNumStrumKeys; ++k)
+    const float sc = (float) getWidth() / kRefW;
+    g.addTransform (AffineTransform::scale (sc));
+
+    Rectangle<float> strip (0.0f, 0.0f, kRefW, kRefH);
+    g.setGradientFill (ColourGradient (Colour (0xffdcbb8e), 0.0f, 0.0f, Colour (0xffc7a070), 0.0f, kRefH, false));
+    g.fillRoundedRectangle (strip, 4.0f);
+    g.setColour (Colours::black.withAlpha (0.25f));
+    g.drawRoundedRectangle (strip.reduced (0.6f), 4.0f, 1.2f);
+
+    const float barH = (kRefH - 18.0f) / (float) omni::kNumStrumKeys;
+    for (int i = 0; i < omni::kNumStrumKeys; ++i)
     {
-        auto key = Rectangle<float> (r.getX() + k * kw, r.getY(), kw, r.getHeight()).reduced (2.0f);
-        g.setGradientFill (ColourGradient (Colour (0xffb9bcc6).interpolatedWith (Colour (0xfff2c14e), flash[k]), key.getX(), key.getY(),
-                                           Colour (0xff6c6f7a).interpolatedWith (Colour (0xffe8a33d), flash[k]), key.getX(), key.getBottom(), false));
-        g.fillRoundedRectangle (key, 5.0f);
+        const int key = omni::kNumStrumKeys - 1 - i;
+        Rectangle<float> bar (9.0f, 9.0f + (float) i * barH, 62.0f, barH);
+        const auto col = Colour (0xfffbe3a6).interpolatedWith (Colour (0xfff2a93b), flash[key]);
+        g.setGradientFill (ColourGradient (col.brighter (0.15f), bar.getX(), bar.getY(), col.darker (0.12f), bar.getX(), bar.getBottom(), false));
+        g.fillRect (bar);
+        g.setColour (Colours::black.withAlpha (0.55f));
+        g.drawRect (bar, 0.9f);
+        g.setColour (Colours::white.withAlpha (0.35f));
+        g.drawLine (bar.getX() + 1.0f, bar.getY() + 1.2f, bar.getRight() - 1.0f, bar.getY() + 1.2f, 0.8f);
     }
+
+    // poignée
+    Rectangle<float> h (90.0f, jlimit (0.0f, kRefH - 28.0f, handleY - 14.0f), 28.0f, 28.0f);
+    g.setColour (Colours::black.withAlpha (0.3f));
+    g.fillRoundedRectangle (h.translated (0.0f, 2.0f), 3.0f);
+    g.setGradientFill (ColourGradient (Colour (0xfffde9b4), h.getX(), h.getY(), Colour (0xffe6c887), h.getX(), h.getBottom(), false));
+    g.fillRoundedRectangle (h, 3.0f);
+    g.setColour (kNavy.withAlpha (0.6f));
+    g.drawRoundedRectangle (h, 3.0f, 1.0f);
 }
 
-// ---------------------------------------------------------------- DragHandle
+// ============================================================ DragHandle
 
 void DragHandle::paint (Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (1.0f);
-    g.setColour (kPanel.brighter (0.15f));
-    g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (Colours::white.withAlpha (0.7f));
-    g.setFont (13.0f);
-    g.drawText ("Drag last take (mix + chords + arp) into FL Studio", getLocalBounds(), Justification::centred);
+    g.setColour (Colour (0xffe1dccc));
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (Colours::black.withAlpha (0.12f));
+    g.drawRoundedRectangle (r.translated (0.0f, 1.0f), 5.0f, 1.0f);
+    g.setColour (kNavy.withAlpha (0.7f));
+    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    g.setColour (kNavy);
+    g.setFont (Font (jmax (7.5f, r.getHeight() * 0.40f), Font::bold));
+    g.drawText ("DRAG LAST TAKE > FL STUDIO", getLocalBounds(), Justification::centred);
 }
 
 void DragHandle::mouseDrag (const MouseEvent& e)
@@ -144,194 +452,91 @@ void DragHandle::mouseDrag (const MouseEvent& e)
         DragAndDropContainer::performExternalDragDropOfFiles (existing, false, this);
 }
 
-// ---------------------------------------------------------------- Knob
+// ============================================================ Knob
 
-void OmniChordEditor::Knob::init (Component& parent, AudioProcessorValueTreeState& apvts,
-                                  const String& id, const String& name, const String& suffix)
+void OmniChordEditor::Knob::init (Component& parent, AudioProcessorValueTreeState& apvts, const String& id,
+                                  LookAndFeel& laf, const String& suffix)
 {
-    slider.setTextBoxStyle (Slider::TextBoxBelow, false, 70, 16);
+    slider.setLookAndFeel (&laf);
     slider.setTextValueSuffix (suffix);
-    slider.setColour (Slider::rotarySliderFillColourId, Colour (0xffe8a33d));
-    slider.setColour (Slider::thumbColourId, Colours::white);
+    slider.setPopupDisplayEnabled (true, true, &parent);
     parent.addAndMakeVisible (slider);
-    label.setText (name, dontSendNotification);
-    label.setJustificationType (Justification::centred);
-    label.setFont (Font (13.0f, Font::bold));
-    parent.addAndMakeVisible (label);
     att = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (apvts, id, slider);
 }
 
-void OmniChordEditor::Knob::place (Rectangle<int> r)
-{
-    label.setBounds (r.removeFromTop (16));
-    slider.setBounds (r);
-}
-
-// ---------------------------------------------------------------- Clavier
-
-// Rangée 1 = accords majeurs, rangée 2 = mineurs, rangée 3 = septièmes (AZERTY, par ordre de colonnes).
-// 0 = pas de touche. Les touches de ponctuation sont "au mieux" selon la disposition du clavier.
-static const juce_wchar kChordKeys[3][12] = {
-    { 'A', 'Z', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '^', '$' },
-    { 'Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 0x00F9, '*' },
-    { 'W', 'X', 'C', 'V', 'B', 'N', ',', ';', ':', '!', 0, 0 }
-};
-
-// Pavé numérique : 12 touches de la strumplate + 0 (Auto Arp) et / (Hold)
-static const int kNumStrum[12] = {
-    KeyPress::numberPad1, KeyPress::numberPad2, KeyPress::numberPad3,
-    KeyPress::numberPad4, KeyPress::numberPad5, KeyPress::numberPad6,
-    KeyPress::numberPad7, KeyPress::numberPad8, KeyPress::numberPad9,
-    KeyPress::numberPadAdd, KeyPress::numberPadSubtract, KeyPress::numberPadMultiply
-};
-
-// Rangée de chiffres au-dessus des lettres (1 2 3 4 5 6 7 8 9 0 ) =) -> 12 touches de la strumplate.
-// Identifie les touches par leur position physique : fonctionne en AZERTY (& é " ' ( - è _ ç à ) =) comme en QWERTY.
-static bool topRowDown (int k)
-{
-    static const juce_wchar c[12] = { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', ')', '=' };
-    if (k == 10) // ')' : en QWERTY c'est Maj+0, on l'ignore s'il se confond avec la touche 0
-        return KeyPress::isKeyCurrentlyDown ((int) ')') && ! KeyPress::isKeyCurrentlyDown ((int) '0');
-    return KeyPress::isKeyCurrentlyDown ((int) c[k]);
-}
-
-void OmniChordEditor::togglePar (const char* id)
-{
-    if (auto* p = proc.apvts.getParameter (id))
-    {
-        p->beginChangeGesture();
-        p->setValueNotifyingHost (p->getValue() > 0.5f ? 0.0f : 1.0f);
-        p->endChangeGesture();
-    }
-}
-
-bool OmniChordEditor::keyPressed (const KeyPress& k)
-{
-    const int code = k.getKeyCode();
-    const int up = (int) CharacterFunctions::toUpperCase ((juce_wchar) code);
-    for (auto& row : kChordKeys)
-        for (auto ch : row)
-            if (ch != 0 && (int) CharacterFunctions::toUpperCase (ch) == up) return true;
-    for (int c : kNumStrum) if (c == code) return true;
-    for (int i = 0; i < 12; ++i) if (topRowDown (i)) return true;
-    return code == KeyPress::numberPad0 || code == KeyPress::numberPadDivide;
-}
-
-bool OmniChordEditor::keyStateChanged (bool)
-{
-    return pollKeys();
-}
-
-bool OmniChordEditor::pollKeys()
-{
-    // Pas de raccourcis de l'hôte détournés (Ctrl / Alt enfoncés)
-    const auto mods = ModifierKeys::getCurrentModifiersRealtime();
-    if (mods.isCtrlDown() || mods.isAltDown() || mods.isCommandDown()) { releaseAllKeys(); return false; }
-
-    bool handled = false;
-
-    for (int r = 0; r < 3; ++r)
-        for (int col = 0; col < 12; ++col)
-        {
-            const auto ch = kChordKeys[r][col];
-            if (ch == 0) continue;
-            const int idx = r * 12 + col;
-            const bool down = KeyPress::isKeyCurrentlyDown ((int) ch);
-            if (down != kbChord[idx])
-            {
-                kbChord[idx] = down;
-                if (down) grid.keyDown (idx); else grid.keyUp (idx);
-                handled = true;
-            }
-        }
-
-    for (int k = 0; k < 12; ++k)
-    {
-        const bool down = KeyPress::isKeyCurrentlyDown (kNumStrum[k]);
-        if (down != kbNum[k])
-        {
-            kbNum[k] = down;
-            if (down) plate.trigger (k);
-            handled = true;
-        }
-    }
-
-    for (int k = 0; k < 12; ++k)
-    {
-        const bool down = topRowDown (k);
-        if (down != kbTop[k])
-        {
-            kbTop[k] = down;
-            if (down) plate.trigger (k);
-            handled = true;
-        }
-    }
-
-    const bool d0 = KeyPress::isKeyCurrentlyDown (KeyPress::numberPad0);
-    if (d0 != kbNum[12]) { kbNum[12] = d0; if (d0) togglePar ("autoArp"); handled = true; }
-    const bool dd = KeyPress::isKeyCurrentlyDown (KeyPress::numberPadDivide);
-    if (dd != kbNum[13]) { kbNum[13] = dd; if (dd) togglePar ("hold"); handled = true; }
-    return handled;
-}
-
-// Prend le focus clavier dès que la souris survole le plugin : plus besoin de cliquer dans une zone précise.
-void OmniChordEditor::grabFocusIfNeeded()
-{
-    if (isShowing() && ! hasKeyboardFocus (true))
-        grabKeyboardFocus();
-}
-
-void OmniChordEditor::releaseAllKeys()
-{
-    for (int i = 0; i < 36; ++i) if (kbChord[i]) { kbChord[i] = false; grid.keyUp (i); }
-    for (auto& b : kbNum) b = false;
-    for (auto& b : kbTop) b = false;
-}
-
-void OmniChordEditor::focusLost (FocusChangeType) { releaseAllKeys(); }
-
-// ---------------------------------------------------------------- Editor
+// ============================================================ Editor
 
 OmniChordEditor::OmniChordEditor (OmniChordProcessor& p)
     : AudioProcessorEditor (&p), proc (p), grid (p.uiKeys), plate (p.uiKeys)
 {
+    setLookAndFeel (&laf);
     auto& a = proc.apvts;
-    chordLevel.init (*this, a, "chordLevel", "Level");
-    chordAttack.init (*this, a, "chordAttack", "Attack", " s");
-    chordRelease.init (*this, a, "chordRelease", "Release", " s");
-    chordCutoff.init (*this, a, "chordCutoff", "Cutoff", " Hz");
-    chordDetune.init (*this, a, "chordDetune", "Detune", " ct");
-    arpLevel.init (*this, a, "arpLevel", "Level");
-    arpDecay.init (*this, a, "arpDecay", "Decay", " s");
-    arpTone.init (*this, a, "arpTone", "Tone");
-    arpOctave.init (*this, a, "arpOctave", "Octave");
-    arpRange.init (*this, a, "arpRange", "Range (oct)");
-    for (auto* k : { &chordCutoff, &chordAttack, &chordRelease, &arpDecay })
-        k->slider.setNumDecimalPlacesToDisplay (2);
-    chordCutoff.slider.setNumDecimalPlacesToDisplay (0);
-    chordDetune.slider.setNumDecimalPlacesToDisplay (1);
 
-    for (auto* id : { "arpRate", "arpPattern" })
+    kAttack.init  (*this, a, "chordAttack",  laf, " s");
+    kRelease.init (*this, a, "chordRelease", laf, " s");
+    kCutoff.init  (*this, a, "chordCutoff",  laf, " Hz");
+    kDetune.init  (*this, a, "chordDetune",  laf, " ct");
+    kReverb.init  (*this, a, "reverb",       laf);
+    kDecay.init   (*this, a, "arpDecay",     laf, " s");
+    kTone.init    (*this, a, "arpTone",      laf);
+    kOctave.init  (*this, a, "arpOctave",    laf);
+    kRange.init   (*this, a, "arpRange",     laf, " oct");
+    for (auto* k : { &kAttack, &kRelease, &kDecay }) k->slider.setNumDecimalPlacesToDisplay (2);
+    kCutoff.slider.setNumDecimalPlacesToDisplay (0);
+    kDetune.slider.setNumDecimalPlacesToDisplay (1);
+
+    // indications clavier sur les boutons d'accords
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 12; ++c)
+            if (kChordKeys[r][c] != 0) grid.hints[r * 12 + c] = String::charToString (kChordKeys[r][c]);
+
+    // boutons à bascule liés aux paramètres
+    memoryBtn.setClickingTogglesState (true);
+    autoBtn.setClickingTogglesState (true);
+    holdAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (a, "hold", memoryBtn);
+    autoAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (a, "autoArp", autoBtn);
+    autoBtn.setGlyph ("AUTO ARP");
+    recBtn.setGlyph ("REC STEMS");
+    folderBtn.setGlyph ("FOLDER");
+
+    // boutons + / -
+    PadButton* minus[] = { &harpMinus, &chordMinus, &tempoMinus, &rhyMinus };
+    PadButton* plus[]  = { &harpPlus,  &chordPlus,  &tempoPlus,  &rhyPlus };
+    for (auto* b : minus) { b->setGlyph ("-"); b->setRepeatSpeed (400, 90); }
+    for (auto* b : plus)  { b->setGlyph ("+"); b->setRepeatSpeed (400, 90); }
+    harpMinus.onClick  = [this] { nudgeParam ("arpLevel", -0.05f); };
+    harpPlus.onClick   = [this] { nudgeParam ("arpLevel",  0.05f); };
+    chordMinus.onClick = [this] { nudgeParam ("chordLevel", -0.05f); };
+    chordPlus.onClick  = [this] { nudgeParam ("chordLevel",  0.05f); };
+    tempoMinus.onClick = [this] { nudgeParam ("rhythmTempo", -2.0f); };
+    tempoPlus.onClick  = [this] { nudgeParam ("rhythmTempo",  2.0f); };
+    rhyMinus.onClick   = [this] { nudgeParam ("rhythmLevel", -0.05f); };
+    rhyPlus.onClick    = [this] { nudgeParam ("rhythmLevel",  0.05f); };
+
+    harpReadout.get  = [this] { return String (roundToInt (getParam ("arpLevel") * 100.0f)) + "%"; };
+    chordReadout.get = [this] { return String (roundToInt (getParam ("chordLevel") * 100.0f)) + "%"; };
+    tempoReadout.get = [this] { return String (roundToInt (getParam ("rhythmTempo"))); };
+    rhyReadout.get   = [this] { return String (roundToInt (getParam ("rhythmLevel") * 100.0f)) + "%"; };
+
+    // rythmes : un appui sélectionne, un second appui arrête
+    for (int i = 0; i < 6; ++i)
     {
-        auto& box = (String (id) == "arpRate") ? rateBox : patternBox;
-        if (auto* pc = dynamic_cast<AudioParameterChoice*> (a.getParameter (id)))
-            box.addItemList (pc->choices, 1);
-        addAndMakeVisible (box);
+        rhythmBtn[i].onClick = [this, i]
+        {
+            const int cur = (int) getParam ("rhythmStyle");
+            setParam ("rhythmStyle", cur == i + 1 ? 0.0f : (float) (i + 1));
+        };
+        addAndMakeVisible (rhythmBtn[i]);
     }
-    rateAtt = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment> (a, "arpRate", rateBox);
+
+    // arpège : cadence et motif
+    if (auto* pc = dynamic_cast<AudioParameterChoice*> (a.getParameter ("arpRate")))    rateBox.addItemList (pc->choices, 1);
+    if (auto* pc = dynamic_cast<AudioParameterChoice*> (a.getParameter ("arpPattern"))) patternBox.addItemList (pc->choices, 1);
+    rateBox.setJustificationType (Justification::centred);
+    patternBox.setJustificationType (Justification::centred);
+    rateAtt    = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment> (a, "arpRate", rateBox);
     patternAtt = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment> (a, "arpPattern", patternBox);
 
-    for (auto* b : { &autoBtn, &holdBtn })
-    {
-        b->setClickingTogglesState (true);
-        b->setColour (TextButton::buttonOnColourId, Colour (0xffe8a33d));
-        b->setColour (TextButton::textColourOnId, Colours::black);
-        addAndMakeVisible (*b);
-    }
-    autoAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (a, "autoArp", autoBtn);
-    holdAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (a, "hold", holdBtn);
-
-    recBtn.setColour (TextButton::buttonColourId, Colour (0xff7a1f2b));
     recBtn.onClick = [this]
     {
         if (proc.isRecording()) proc.stopRecording(); else proc.startRecording();
@@ -345,106 +550,394 @@ OmniChordEditor::OmniChordEditor (OmniChordProcessor& p)
     };
     dragHandle.getFiles = [this] { return proc.getLastTake(); };
 
-    status.setJustificationType (Justification::centredLeft);
-    status.setFont (13.0f);
-    status.setText ("Stems saved in Documents/OmniChordFL", dontSendNotification);
+    for (auto* c : std::initializer_list<Component*> { &grid, &plate, &dragHandle, &memoryBtn,
+                                                       &harpMinus, &harpPlus, &chordMinus, &chordPlus,
+                                                       &tempoMinus, &tempoPlus, &rhyMinus, &rhyPlus,
+                                                       &harpReadout, &chordReadout, &tempoReadout, &rhyReadout,
+                                                       &autoBtn, &recBtn, &folderBtn, &rateBox, &patternBox })
+        addAndMakeVisible (*c);
 
-    addAndMakeVisible (grid);
-    addAndMakeVisible (plate);
-    addAndMakeVisible (dragHandle);
-    addAndMakeVisible (recBtn);
-    addAndMakeVisible (folderBtn);
-    addAndMakeVisible (status);
-
-    // Les enfants ne volent jamais le focus clavier : l'éditeur le garde pour jouer au clavier.
+    // les enfants ne volent jamais le focus clavier : l'éditeur le garde pour jouer au clavier
     for (auto* c : getChildren()) { c->setWantsKeyboardFocus (false); c->setMouseClickGrabsKeyboardFocus (false); }
     addMouseListener (this, true);
     setWantsKeyboardFocus (true);
     setMouseClickGrabsKeyboardFocus (true);
-    setSize (800, 620);
+
+    setResizeLimits (600, 300, 2400, 1200);
+    getConstrainer()->setFixedAspectRatio (2.0);
+    setSize (1200, 600);
     startTimerHz (60);
-    MessageManager::callAsync ([safe = Component::SafePointer<OmniChordEditor> (this)] { if (safe != nullptr) safe->grabFocusIfNeeded(); });
+    MessageManager::callAsync ([safe = Component::SafePointer<OmniChordEditor> (this)]
+                               { if (safe != nullptr) safe->grabFocusIfNeeded (false); });
 }
 
-OmniChordEditor::~OmniChordEditor() { stopTimer(); releaseAllKeys(); }
+OmniChordEditor::~OmniChordEditor()
+{
+    stopTimer();
+    releaseAllKeys();
+    setLookAndFeel (nullptr);
+}
+
+// ------------------------------------------------------------ paramètres
+
+float OmniChordEditor::getParam (const char* id) const
+{
+    if (auto* v = proc.apvts.getRawParameterValue (id)) return v->load();
+    return 0.0f;
+}
+
+void OmniChordEditor::setParam (const char* id, float plainValue)
+{
+    if (auto* p = proc.apvts.getParameter (id))
+    {
+        const auto range = p->getNormalisableRange().getRange();
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (jlimit (range.getStart(), range.getEnd(), plainValue)));
+        p->endChangeGesture();
+    }
+}
+
+void OmniChordEditor::nudgeParam (const char* id, float delta) { setParam (id, getParam (id) + delta); }
+
+void OmniChordEditor::togglePar (const char* id)
+{
+    if (auto* p = proc.apvts.getParameter (id))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->getValue() > 0.5f ? 0.0f : 1.0f);
+        p->endChangeGesture();
+    }
+}
+
+// ------------------------------------------------------------ focus & clavier
+
+void OmniChordEditor::grabFocusIfNeeded (bool force)
+{
+    if (! isShowing() || hasKeyboardFocus (true)) return;
+    if (force || Process::isForegroundProcess()) grabKeyboardFocus();
+}
+
+void OmniChordEditor::mouseEnter (const MouseEvent&) { grabFocusIfNeeded (false); }
+void OmniChordEditor::mouseDown (const MouseEvent&)  { grabFocusIfNeeded (true); }
+void OmniChordEditor::focusLost (FocusChangeType)    { releaseAllKeys(); }
+
+bool OmniChordEditor::isMappedKeyDown() const
+{
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 12; ++c)
+            if (chordKeyIsDown (r, c)) return true;
+    for (int k = 0; k < 12; ++k)
+        if (topKeyIsDown (k) || KeyPress::isKeyCurrentlyDown (kNumStrum[k])) return true;
+    return KeyPress::isKeyCurrentlyDown (KeyPress::numberPad0) || KeyPress::isKeyCurrentlyDown (KeyPress::numberPadDivide);
+}
+
+bool OmniChordEditor::keyPressed (const KeyPress&) { return isMappedKeyDown(); }
+bool OmniChordEditor::keyStateChanged (bool)       { return pollKeys(); }
+
+bool OmniChordEditor::pollKeys()
+{
+    // ne détourne pas les raccourcis de l'hôte (Ctrl / Alt / Cmd)
+    const auto mods = ModifierKeys::getCurrentModifiersRealtime();
+    if (mods.isCtrlDown() || mods.isAltDown() || mods.isCommandDown()) { releaseAllKeys(); return false; }
+
+    bool handled = false;
+
+    for (int r = 0; r < 3; ++r)
+        for (int col = 0; col < 12; ++col)
+        {
+            if (kChordKeys[r][col] == 0) continue;
+            const int idx = r * 12 + col;
+            const bool down = chordKeyIsDown (r, col);
+            if (down != kbChord[idx])
+            {
+                kbChord[idx] = down;
+                if (down) grid.keyDown (idx); else grid.keyUp (idx);
+                handled = true;
+            }
+        }
+
+    for (int k = 0; k < 12; ++k)
+    {
+        const bool down = KeyPress::isKeyCurrentlyDown (kNumStrum[k]);
+        if (down != kbNum[k]) { kbNum[k] = down; if (down) plate.trigger (k); handled = true; }
+
+        const bool top = topKeyIsDown (k);
+        if (top != kbTop[k]) { kbTop[k] = top; if (top) plate.trigger (k); handled = true; }
+    }
+
+    const bool d0 = KeyPress::isKeyCurrentlyDown (KeyPress::numberPad0);
+    if (d0 != kbNum[12]) { kbNum[12] = d0; if (d0) togglePar ("autoArp"); handled = true; }
+    const bool dd = KeyPress::isKeyCurrentlyDown (KeyPress::numberPadDivide);
+    if (dd != kbNum[13]) { kbNum[13] = dd; if (dd) togglePar ("hold"); handled = true; }
+    return handled;
+}
+
+void OmniChordEditor::releaseAllKeys()
+{
+    for (int i = 0; i < 36; ++i) if (kbChord[i]) { kbChord[i] = false; grid.keyUp (i); }
+    for (auto& b : kbNum) b = false;
+    for (auto& b : kbTop) b = false;
+}
+
+// ------------------------------------------------------------ minuterie
 
 void OmniChordEditor::timerCallback()
 {
-    // Lecture du clavier à 60 Hz tant que le plugin est survolé ou actif :
-    // fonctionne même si l'hôte ne transmet pas les événements clavier.
-    if (isMouseOver (true) || hasKeyboardFocus (true))
+    // Le clavier n'est lu que si le plugin a réellement le focus et que l'application est au premier plan.
+    const bool active = isShowing() && hasKeyboardFocus (true) && Process::isForegroundProcess();
+    if (active) pollKeys(); else releaseAllKeys();
+
+    harpReadout.refresh(); chordReadout.refresh(); tempoReadout.refresh(); rhyReadout.refresh();
+
+    const int style = (int) getParam ("rhythmStyle");
+    for (int i = 0; i < 6; ++i)
     {
-        grabFocusIfNeeded();
-        pollKeys();
+        const bool on = (style == i + 1);
+        if (rhythmBtn[i].getToggleState() != on) rhythmBtn[i].setToggleState (on, dontSendNotification);
     }
-    else
-        releaseAllKeys();
 
     if (++tick % 6 == 0) updateRecordUi();
 }
 
 void OmniChordEditor::updateRecordUi()
 {
-    if (proc.isRecording())
-    {
-        recBtn.setButtonText ("STOP (" + String (proc.getRecordedSeconds(), 1) + " s)");
-        recBtn.setColour (TextButton::buttonColourId, Colour (0xffd9293d));
-        status.setText ("Recording chords / arp / mix...", dontSendNotification);
-    }
-    else
-    {
-        recBtn.setButtonText ("REC STEMS");
-        recBtn.setColour (TextButton::buttonColourId, Colour (0xff7a1f2b));
-        if (! proc.getLastTake().isEmpty())
-            status.setText ("Saved: " + File (proc.getLastTake()[0]).getParentDirectory().getFullPathName(), dontSendNotification);
-    }
+    const bool rec = proc.isRecording();
+    recBtn.setGlyph (rec ? "STOP " + String (proc.getRecordedSeconds(), 1) + " s" : String ("REC STEMS"));
+    if (recBtn.getToggleState() != rec) recBtn.setToggleState (rec, dontSendNotification);
 }
+
+// ------------------------------------------------------------ dessin
 
 void OmniChordEditor::paint (Graphics& g)
 {
-    g.fillAll (kBg);
-    g.setColour (Colour (0xffe8a33d));
-    g.setFont (Font (26.0f, Font::bold));
-    g.drawText ("OmniChord FL", 16, 6, 300, 36, Justification::centredLeft);
-    g.setColour (Colours::white.withAlpha (0.55f));
-    g.setFont (13.0f);
-    g.drawText ("Chords: A-P / Q-M / W-! | Arp: row 1-0 or numpad | MIDI: C3-B5 chords, C6+ arp",
-                300, 6, 484, 36, Justification::centredRight);
-
-    g.setColour (kPanel);
-    g.fillRoundedRectangle (getLocalBounds().toFloat().withTop (356.0f).withBottom (540.0f).reduced (10.0f, 0.0f), 10.0f);
-    g.setColour (Colours::white.withAlpha (0.75f));
-    g.setFont (Font (14.0f, Font::bold));
-    g.drawText ("CHORDS", 24, 358, 200, 20, Justification::centredLeft);
-    g.drawText ("ARP", 424, 358, 200, 20, Justification::centredLeft);
+    if (bodyImg.isValid()) g.drawImageAt (bodyImg, 0, 0);
+    else g.fillAll (Colour (0xff1c1a17));
 }
 
 void OmniChordEditor::resized()
 {
-    auto r = getLocalBounds();
-    r.removeFromTop (46);
-    grid.setBounds (r.removeFromTop (200).reduced (8, 0));
-    r.removeFromTop (8);
-    plate.setBounds (r.removeFromTop (92).reduced (8, 0));
+    if (getWidth() <= 0 || getHeight() <= 0) return;
+    scale = (float) getWidth() / 1200.0f;
 
-    // panneau de réglages
-    auto chords = Rectangle<int> (20, 380, 380, 156);
-    const int kw = 76;
-    Knob* ck[] = { &chordLevel, &chordAttack, &chordRelease, &chordCutoff, &chordDetune };
-    for (int i = 0; i < 5; ++i) ck[i]->place ({ chords.getX() + i * kw, chords.getY(), kw, 120 });
-    holdBtn.setBounds (chords.getX() + 4, chords.getY() + 124, 90, 26);
+    auto place = [this] (Component& c, float x, float y, float w, float h)
+    {
+        c.setBounds ((Rectangle<float> (x, y, w, h) * scale).toNearestInt());
+    };
 
-    auto arp = Rectangle<int> (420, 380, 370, 156);
-    Knob* ak[] = { &arpLevel, &arpDecay, &arpTone, &arpOctave, &arpRange };
-    for (int i = 0; i < 5; ++i) ak[i]->place ({ arp.getX() + i * 74, arp.getY(), 74, 120 });
-    autoBtn.setBounds (arp.getX() + 4, arp.getY() + 124, 90, 26);
-    rateBox.setBounds (arp.getX() + 104, arp.getY() + 124, 80, 26);
-    patternBox.setBounds (arp.getX() + 194, arp.getY() + 124, 100, 26);
+    place (grid, 258.0f, 166.0f, ChordGrid::kRefW, ChordGrid::kRefH);
+    place (plate, 781.0f, 90.0f, StrumPlate::kRefW, StrumPlate::kRefH);
+    place (dragHandle, 520.0f, 404.0f, 220.0f, 24.0f);
 
-    // barre du bas
-    auto bar = Rectangle<int> (10, 552, 780, 56);
-    recBtn.setBounds (bar.removeFromLeft (150).reduced (4));
-    folderBtn.setBounds (bar.removeFromLeft (110).reduced (4));
-    dragHandle.setBounds (bar.removeFromRight (400).reduced (4));
-    status.setBounds (bar.reduced (6, 0));
+    place (memoryBtn, 212.0f, 100.0f, 26.0f, 32.0f);
+    place (harpMinus, 54.0f, 156.0f, 20.0f, 22.0f);   place (harpReadout, 76.0f, 158.0f, 30.0f, 18.0f);   place (harpPlus, 108.0f, 156.0f, 20.0f, 22.0f);
+    place (chordMinus, 136.0f, 156.0f, 20.0f, 22.0f); place (chordReadout, 158.0f, 158.0f, 30.0f, 18.0f); place (chordPlus, 190.0f, 156.0f, 20.0f, 22.0f);
+
+    for (int i = 0; i < 6; ++i) place (rhythmBtn[i], 34.0f + (float) i * 34.5f, 240.0f, 26.0f, 26.0f);
+    place (tempoMinus, 38.0f, 304.0f, 20.0f, 22.0f);  place (tempoReadout, 60.0f, 306.0f, 30.0f, 18.0f); place (tempoPlus, 92.0f, 304.0f, 20.0f, 22.0f);
+    place (rhyMinus, 146.0f, 304.0f, 20.0f, 22.0f);   place (rhyReadout, 168.0f, 306.0f, 30.0f, 18.0f);  place (rhyPlus, 200.0f, 304.0f, 20.0f, 22.0f);
+
+    Knob* row0[] = { &kAttack, &kRelease, &kCutoff, &kDetune, &kReverb };
+    Knob* row1[] = { &kDecay, &kTone, &kOctave, &kRange };
+    for (int i = 0; i < 5; ++i) place (row0[i]->slider, kKnobX[i] - 19.0f, kKnobCY[0] - 19.0f, 38.0f, 38.0f);
+    for (int i = 0; i < 4; ++i) place (row1[i]->slider, kKnobX[i] - 19.0f, kKnobCY[1] - 19.0f, 38.0f, 38.0f);
+
+    place (autoBtn, 262.0f, 352.0f, 72.0f, 22.0f);
+    place (rateBox, 340.0f, 352.0f, 58.0f, 22.0f);
+    place (patternBox, 404.0f, 352.0f, 84.0f, 22.0f);
+    place (recBtn, 500.0f, 352.0f, 100.0f, 22.0f);
+    place (folderBtn, 606.0f, 352.0f, 60.0f, 22.0f);
+
+    bodyImg = Image (Image::ARGB, getWidth(), getHeight(), true);
+    Graphics g (bodyImg);
+    g.addTransform (AffineTransform::scale (scale));
+    paintBody (g);
+}
+
+void OmniChordEditor::paintBody (Graphics& g)
+{
+    const auto body = makeBodyPath();
+
+    // ---- fond : plan de travail sombre
+    g.setGradientFill (ColourGradient (Colour (0xff2c2925), 0.0f, 0.0f, Colour (0xff12100e), 1200.0f, 600.0f, false));
+    g.fillRect (0.0f, 0.0f, 1200.0f, 600.0f);
+    {
+        Random rnd (5);
+        for (int i = 0; i < 110; ++i)
+        {
+            g.setColour (Colours::white.withAlpha (0.012f + rnd.nextFloat() * 0.02f));
+            const float y = rnd.nextFloat() * 600.0f;
+            g.drawLine (0.0f, y, 1200.0f, y + (rnd.nextFloat() - 0.5f) * 10.0f, 0.5f + rnd.nextFloat());
+        }
+    }
+
+    // ---- ombre portée + flanc (épaisseur du boîtier)
+    DropShadow (Colours::black.withAlpha (0.65f), 24, { 0, 14 }).drawForPath (g, body);
+    Path side (body);
+    side.applyTransform (AffineTransform::translation (0.0f, 11.0f));
+    g.setColour (Colour (0xffb7b09d));
+    g.fillPath (side);
+    g.setColour (Colour (0xff8f8977));
+    g.strokePath (side, PathStrokeType (1.2f));
+
+    // ---- dessus : plastique crème mat
+    g.setGradientFill (ColourGradient (Colour (0xfffaf6ea), 200.0f, 60.0f, Colour (0xffe0dac8), 1000.0f, 560.0f, false));
+    g.fillPath (body);
+    g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.30f), 420.0f, 130.0f, Colours::transparentWhite, 900.0f, 330.0f, true));
+    g.fillPath (body);
+    g.setColour (Colour (0xffb3ac98));
+    g.strokePath (body, PathStrokeType (1.6f));
+    g.setColour (Colours::white.withAlpha (0.65f));
+    g.strokePath (body, PathStrokeType (1.2f), AffineTransform::translation (0.9f, 0.9f));
+
+    // ---- panneaux en creux
+    auto panel = [&g] (Rectangle<float> r, float cs, bool leftCurve)
+    {
+        Path p;
+        p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), cs, cs, leftCurve, false, leftCurve, false);
+        g.setColour (Colour (0xffeeeadc));
+        g.fillPath (p);
+        g.setColour (Colours::black.withAlpha (0.09f));
+        g.strokePath (p, PathStrokeType (2.4f), AffineTransform::translation (1.4f, 1.4f));
+        g.setColour (kNavy.withAlpha (0.85f));
+        g.strokePath (p, PathStrokeType (1.3f));
+    };
+    panel (kPanelLeftTop, 70.0f, true);
+    panel (kPanelRhythm, 26.0f, true);
+    panel (kPanelSound, 60.0f, true);
+    panel (kPanelStrum, 6.0f, false);
+
+    // ---- haut-parleur
+    {
+        const auto sp = makeSpeakerPath();
+        g.setColour (Colour (0xffe6e1d2));
+        g.fillPath (sp);
+        g.setColour (Colours::black.withAlpha (0.10f));
+        g.strokePath (sp, PathStrokeType (2.4f), AffineTransform::translation (1.4f, 1.4f));
+        g.setColour (kNavy.withAlpha (0.85f));
+        g.strokePath (sp, PathStrokeType (1.3f));
+
+        int row = 0;
+        for (float yy = 104.0f; yy < 408.0f; yy += 8.6f, ++row)
+            for (float xx = 944.0f + (row % 2 == 0 ? 0.0f : 4.3f); xx < 1172.0f; xx += 8.6f)
+                if (sp.contains (xx, yy, 0.5f) && sp.contains (xx - 4.0f, yy, 0.5f) && sp.contains (xx + 4.0f, yy, 0.5f)
+                    && sp.contains (xx, yy - 4.0f, 0.5f) && sp.contains (xx, yy + 4.0f, 0.5f))
+                {
+                    g.setColour (Colour (0xff5d5a56));
+                    g.fillEllipse (xx - 2.1f, yy - 2.1f, 4.2f, 4.2f);
+                    g.setColour (Colours::white.withAlpha (0.45f));
+                    g.fillEllipse (xx - 0.2f, yy + 0.4f, 2.2f, 1.8f);
+                    g.setColour (Colour (0xff2e2c2a));
+                    g.fillEllipse (xx - 1.6f, yy - 1.6f, 3.2f, 3.2f);
+                }
+    }
+
+    // ---- libellés
+    auto label = [&g] (const String& t, float cx, float y, float w = 80.0f, float size = 8.0f)
+    {
+        g.setColour (kNavy);
+        g.setFont (Font (size, Font::plain));
+        g.drawFittedText (t, Rectangle<float> (cx - w * 0.5f, y, w, size * 2.6f).toNearestInt(), Justification::centredTop, 2);
+    };
+    label ("MEMORY", 225.0f, 136.0f, 50.0f);
+    label ("HARP VOLUME", 91.0f, 183.0f, 80.0f);
+    label ("CHORD VOLUME", 173.0f, 183.0f, 80.0f);
+    static const char* rhythmNames[6] = { "ROCK", "WALTZ", "SLOW\nROCK", "LATIN", "FOX\nTROT", "SWING" };
+    for (int i = 0; i < 6; ++i) label (rhythmNames[i], 47.0f + (float) i * 34.5f, 269.0f, 34.0f, 7.0f);
+    label ("RHYTHM TEMPO", 75.0f, 330.0f, 80.0f);
+    label ("RHYTHM VOLUME", 183.0f, 330.0f, 80.0f);
+
+    g.setColour (kNavy);
+    g.setFont (Font (7.5f, Font::bold));
+    g.drawText ("CHORD SOUND", Rectangle<float> (48.0f, 371.0f, 195.0f, 10.0f), Justification::centred, false);
+    g.drawText ("HARP SOUND", Rectangle<float> (48.0f, 428.0f, 195.0f, 10.0f), Justification::centred, false);
+    static const char* knobNames0[5] = { "ATTACK", "RELEASE", "CUTOFF", "DETUNE", "REVERB" };
+    static const char* knobNames1[4] = { "DECAY", "TONE", "OCTAVE", "RANGE" };
+    for (int i = 0; i < 5; ++i) label (knobNames0[i], kKnobX[i], kKnobCY[0] + 17.0f, 38.0f, 6.6f);
+    for (int i = 0; i < 4; ++i) label (knobNames1[i], kKnobX[i], kKnobCY[1] + 17.0f, 38.0f, 6.6f);
+
+    // témoin d'alimentation
+    {
+        ColourGradient led (Colour (0xffff6a5a), 54.0f, 492.0f, Colour (0xff5a0a0a), 59.0f, 497.0f, true);
+        g.setGradientFill (led);
+        g.fillEllipse (50.0f, 489.0f, 9.0f, 9.0f);
+        g.setColour (Colours::black.withAlpha (0.5f));
+        g.drawEllipse (50.0f, 489.0f, 9.0f, 9.0f, 0.8f);
+        g.setColour (Colour (0xffff3b2b).withAlpha (0.10f));
+        g.fillEllipse (44.0f, 483.0f, 21.0f, 21.0f);
+        g.setColour (kNavy);
+        g.setFont (Font (8.0f, Font::plain));
+        g.drawText ("POWER", Rectangle<float> (64.0f, 488.0f, 60.0f, 11.0f), Justification::centredLeft, false);
+    }
+
+    // ---- logo
+    {
+        const auto logoArea = Rectangle<float> (262.0f, 384.0f, 258.0f, 54.0f);
+        g.setFont (Font (41.0f, Font::bold | Font::italic));
+        g.setColour (Colours::white.withAlpha (0.9f));
+        g.drawText ("OMNICHORD", logoArea.translated (1.4f, 1.4f), Justification::centredLeft, false);
+        g.setColour (kNavy);
+        g.drawText ("OMNICHORD", logoArea, Justification::centredLeft, false);
+
+        for (int i = 0; i < 5; ++i)
+        {
+            g.setColour (kNavy.withAlpha (0.75f - 0.12f * (float) i));
+            const float y = 442.0f + (float) i * 3.2f;
+            g.drawLine (300.0f + (float) i * 14.0f, y, 520.0f, y, 1.0f);
+        }
+        g.setColour (kNavy);
+        g.setFont (Font (11.0f, Font::bold | Font::italic));
+        g.drawText ("F  L", Rectangle<float> (262.0f, 440.0f, 36.0f, 14.0f), Justification::centredLeft, false);
+    }
+
+    // ---- usure réaliste : micro-rayures, jaunissement, poussière
+    g.saveState();
+    {
+        Path clip (body);
+        g.reduceClipRegion (clip);
+        Random rnd (1234);
+
+        // jaunissement du plastique vers les bords
+        g.setColour (Colour (0xffd8c58c).withAlpha (0.045f));
+        for (int i = 0; i < 6; ++i)
+            g.strokePath (body, PathStrokeType (6.0f + (float) i * 7.0f));
+
+        // rayures fines
+        for (int i = 0; i < 170; ++i)
+        {
+            const float x = rnd.nextFloat() * 1200.0f, y = 46.0f + rnd.nextFloat() * 520.0f;
+            const float len = 3.0f + rnd.nextFloat() * 20.0f;
+            const float ang = (rnd.nextFloat() - 0.5f) * 1.1f + (rnd.nextBool() ? 0.0f : 1.5708f);
+            g.setColour (rnd.nextBool() ? Colours::white.withAlpha (0.10f + rnd.nextFloat() * 0.18f)
+                                        : Colour (0xff6e6046).withAlpha (0.05f + rnd.nextFloat() * 0.09f));
+            g.drawLine (x, y, x + std::cos (ang) * len, y + std::sin (ang) * len, 0.35f + rnd.nextFloat() * 0.5f);
+        }
+
+        // quelques éraflures plus marquées sur les bords
+        for (int i = 0; i < 18; ++i)
+        {
+            const float x = rnd.nextFloat() * 1200.0f;
+            const float y = rnd.nextBool() ? 60.0f + rnd.nextFloat() * 25.0f : 500.0f + rnd.nextFloat() * 50.0f;
+            g.setColour (Colour (0xff7a6c52).withAlpha (0.10f + rnd.nextFloat() * 0.10f));
+            g.drawLine (x, y, x + 8.0f + rnd.nextFloat() * 18.0f, y + (rnd.nextFloat() - 0.5f) * 4.0f, 0.7f);
+        }
+
+        // poussière / marques de doigts
+        for (int i = 0; i < 520; ++i)
+        {
+            g.setColour (Colour (0xff6a5d46).withAlpha (0.03f + rnd.nextFloat() * 0.06f));
+            const float s = 0.4f + rnd.nextFloat() * 0.9f;
+            g.fillEllipse (rnd.nextFloat() * 1200.0f, 46.0f + rnd.nextFloat() * 520.0f, s, s);
+        }
+        for (int i = 0; i < 7; ++i)
+        {
+            const float x = 280.0f + rnd.nextFloat() * 480.0f, y = 180.0f + rnd.nextFloat() * 170.0f;
+            g.setGradientFill (ColourGradient (Colour (0xff8a7a58).withAlpha (0.05f), x, y, Colours::transparentBlack, x + 22.0f, y, true));
+            g.fillEllipse (x - 22.0f, y - 22.0f, 44.0f, 44.0f);
+        }
+
+        // léger reflet satiné
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.16f), 0.0f, 46.0f, Colours::transparentWhite, 0.0f, 300.0f, false));
+        g.fillPath (body);
+    }
+    g.restoreState();
 }

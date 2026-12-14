@@ -122,12 +122,18 @@ private:
     bool  pAuto = false, pHold = false;
 
     std::atomic<float>*pChordLevel, *pAttack, *pRelease, *pCutoff, *pDetuneP, *pArpLevel, *pDecay,
-                      *pTone, *pOctave, *pRange, *pRate, *pPatternP, *pAutoP, *pHoldP;
+                      *pTone, *pOctave, *pRange, *pRate, *pPatternP, *pAutoP, *pHoldP,
+                      *pReverb, *pRhyStyle, *pRhyTempo, *pRhyLevel;
 
-    juce::AudioBuffer<float> chordBuf, arpBuf, mixBuf;
+    juce::AudioBuffer<float> chordBuf, arpBuf, mixBuf, rhyBuf;
+
+    omni::Drums drums;
+    double rhyPos = 0.0;
+    int lastStep = -1, lastStyle = 0;
+    juce::Reverb reverbC, reverbA;
 
     juce::TimeSliceThread writerThread { "OmniChord stem writer" };
-    StemWriter mixWriter { writerThread }, chordWriter { writerThread }, arpWriter { writerThread };
+    StemWriter mixWriter { writerThread }, chordWriter { writerThread }, arpWriter { writerThread }, rhythmWriter { writerThread };
     std::atomic<bool> recording { false };
     std::atomic<juce::int64> recordedSamples { 0 };
     juce::StringArray lastTake;

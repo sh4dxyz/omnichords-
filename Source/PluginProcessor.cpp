@@ -19,6 +19,10 @@ AudioProcessorValueTreeState::ParameterLayout OmniChordProcessor::createLayout()
     F ("arpLevel",    "Arp Level",     { 0.0f, 1.0f, 0.001f }, 0.7f);
     F ("arpDecay",    "Arp Decay",     { 0.08f, 4.0f, 0.0f, 0.4f }, 1.0f);
     F ("arpTone",     "Arp Tone",      { 0.0f, 1.0f, 0.001f }, 0.5f);
+    F ("reverb",      "Reverb",        { 0.0f, 1.0f, 0.001f }, 0.15f);
+    F ("rhythmTempo", "Rhythm Tempo",  { 40.0f, 220.0f, 1.0f }, 110.0f);
+    F ("rhythmLevel", "Rhythm Level",  { 0.0f, 1.0f, 0.001f }, 0.6f);
+    p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "rhythmStyle", 1 }, "Rhythm Style", 0, 6, 0));
 
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "arpOctave", 1 }, "Arp Octave", -2, 2, 0));
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { "arpRange", 1 }, "Arp Range", 1, 3, 2));
@@ -35,7 +39,8 @@ OmniChordProcessor::OmniChordProcessor()
     : AudioProcessor (BusesProperties()
                         .withOutput ("Mix",    AudioChannelSet::stereo(), true)
                         .withOutput ("Chords", AudioChannelSet::stereo(), false)
-                        .withOutput ("Arp",    AudioChannelSet::stereo(), false)),
+                        .withOutput ("Arp",    AudioChannelSet::stereo(), false)
+                        .withOutput ("Rhythm", AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "OMNICHORD", createLayout())
 {
     pChordLevel = apvts.getRawParameterValue ("chordLevel");
@@ -52,6 +57,10 @@ OmniChordProcessor::OmniChordProcessor()
     pPatternP   = apvts.getRawParameterValue ("arpPattern");
     pAutoP      = apvts.getRawParameterValue ("autoArp");
     pHoldP      = apvts.getRawParameterValue ("hold");
+    pReverb     = apvts.getRawParameterValue ("reverb");
+    pRhyStyle   = apvts.getRawParameterValue ("rhythmStyle");
+    pRhyTempo   = apvts.getRawParameterValue ("rhythmTempo");
+    pRhyLevel   = apvts.getRawParameterValue ("rhythmLevel");
     writerThread.startThread();
 }
 
@@ -72,8 +81,11 @@ bool OmniChordProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 void OmniChordProcessor::prepareToPlay (double sr, int blockSize)
 {
     sampleRate = sr;
-    for (auto* b : { &chordBuf, &arpBuf, &mixBuf })
+    for (auto* b : { &chordBuf, &arpBuf, &mixBuf, &rhyBuf })
         b->setSize (2, jmax (1, blockSize), false, true, false);
+    drums.prepare (sr);
+    reverbC.setSampleRate (sr); reverbA.setSampleRate (sr); reverbC.reset(); reverbA.reset();
+    rhyPos = 0.0; lastStep = -1; lastStyle = 0;
     for (auto& v : chordVoices) v.active = false;
     for (auto& v : arpVoices) v.active = false;
     chordNote = -1; chordKeyDown = chordSounding = false; arpPhase = 0.0; arpStep = 0;
@@ -200,7 +212,7 @@ void OmniChordProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     const int n = buffer.getNumSamples();
     uiKeys.processNextMidiBuffer (midi, 0, n, true);
 
-    for (auto* b : { &chordBuf, &arpBuf, &mixBuf })
+    for (auto* b : { &chordBuf, &arpBuf, &mixBuf, &rhyBuf })
     {
         b->setSize (2, n, false, false, true);
         b->clear();
@@ -252,10 +264,37 @@ void OmniChordProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
         }
     }
 
+    // boîte à rythmes
+    const int style = jlimit (0, 6, (int) pRhyStyle->load());
+    if (style != lastStyle) { lastStyle = style; rhyPos = 0.0; lastStep = -1; }
+    const omni::RhythmPattern* pat = style > 0 ? &omni::rhythmPattern (style) : nullptr;
+    const double rhyBpm = (hostPlaying && havePpq) ? bpm : (double) pRhyTempo->load();
+    double stepInc = 0.0;
+    if (pat != nullptr)
+    {
+        stepInc = pat->stepsPerBeat * rhyBpm / (60.0 * sampleRate);
+        if (hostPlaying && havePpq)
+        {
+            double target = std::fmod (ppq * pat->stepsPerBeat, (double) pat->steps);
+            if (target < 0.0) target += pat->steps;
+            double d = target - rhyPos;
+            if (d > pat->steps * 0.5)  d -= pat->steps;
+            if (d < -pat->steps * 0.5) d += pat->steps;
+            if (std::abs (d) > 0.5)
+            {
+                rhyPos = target;
+                lastStep = (target - std::floor (target) < stepInc * 2.0) ? -1 : (int) target;
+            }
+        }
+    }
+    const float rhyGain = pRhyLevel->load() * 0.5f;
+
     float* cl = chordBuf.getWritePointer (0);
     float* cr = chordBuf.getWritePointer (1);
     float* al = arpBuf.getWritePointer (0);
     float* ar = arpBuf.getWritePointer (1);
+    float* rl = rhyBuf.getWritePointer (0);
+    float* rr = rhyBuf.getWritePointer (1);
 
     auto it = midi.begin();
     const auto end = midi.end();
@@ -272,6 +311,21 @@ void OmniChordProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
         arpPhase += beatsPerSample;
         if (arpPhase >= stepBeats) { arpPhase -= stepBeats; arpClockStep(); }
 
+        if (pat != nullptr)
+        {
+            rhyPos += stepInc;
+            if (rhyPos >= pat->steps) rhyPos -= pat->steps;
+            const int st = jlimit (0, pat->steps - 1, (int) rhyPos);
+            if (st != lastStep)
+            {
+                lastStep = st;
+                for (int i = 0; i < 5; ++i)
+                    if (pat->row[i][st] == 'x') drums.trigger (i, i == 0 ? 1.0f : (i == 2 || i == 3) ? 0.75f : 0.85f);
+            }
+        }
+        const float rhy = drums.render() * rhyGain;
+        rl[s] = rhy; rr[s] = rhy;
+
         float cL = 0.0f, cR = 0.0f, aL = 0.0f, aR = 0.0f;
         for (auto& v : chordVoices) v.render (atkInc, relCoef, g, cL, cR);
         for (auto& v : arpVoices)   v.render (decCoef, arpAtk, tone, aL, aR);
@@ -281,11 +335,23 @@ void OmniChordProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     }
     midi.clear();
 
-    // mix = accords + arpège
+    // réverbération (accords et harpe séparément pour garder des stems propres)
+    {
+        const float rev = pReverb->load();
+        Reverb::Parameters rp;
+        rp.roomSize = 0.6f; rp.damping = 0.45f; rp.width = 1.0f; rp.freezeMode = 0.0f;
+        rp.wetLevel = rev * 0.5f; rp.dryLevel = 1.0f - rev * 0.25f;
+        reverbC.setParameters (rp); reverbA.setParameters (rp);
+        reverbC.processStereo (cl, cr, n);
+        reverbA.processStereo (al, ar, n);
+    }
+
+    // mix = accords + arpège + rythme
     for (int ch = 0; ch < 2; ++ch)
     {
         mixBuf.copyFrom (ch, 0, chordBuf, ch, 0, n);
         mixBuf.addFrom  (ch, 0, arpBuf,  ch, 0, n);
+        mixBuf.addFrom  (ch, 0, rhyBuf,  ch, 0, n);
     }
 
     // sorties : 0 = Mix, 1 = Chords, 2 = Arp
@@ -294,7 +360,7 @@ void OmniChordProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
         auto* bus = getBus (false, b);
         if (bus == nullptr || ! bus->isEnabled()) continue;
         auto out = getBusBuffer (buffer, false, b);
-        const auto& src = (b == 0 ? mixBuf : b == 1 ? chordBuf : arpBuf);
+        const auto& src = (b == 0 ? mixBuf : b == 1 ? chordBuf : b == 2 ? arpBuf : rhyBuf);
         for (int ch = 0; ch < jmin (2, out.getNumChannels()); ++ch)
             out.copyFrom (ch, 0, src, ch, 0, n);
     }
@@ -305,6 +371,7 @@ void OmniChordProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
         mixWriter.write   (mixBuf.getArrayOfReadPointers(), n);
         chordWriter.write (chordBuf.getArrayOfReadPointers(), n);
         arpWriter.write   (arpBuf.getArrayOfReadPointers(), n);
+        rhythmWriter.write (rhyBuf.getArrayOfReadPointers(), n);
         recordedSamples += n;
     }
 }
@@ -325,13 +392,15 @@ void OmniChordProcessor::startRecording()
     const auto fMix = folder.getChildFile (stamp + "_mix.wav");
     const auto fChords = folder.getChildFile (stamp + "_chords.wav");
     const auto fArp = folder.getChildFile (stamp + "_arp.wav");
+    const auto fRhy = folder.getChildFile (stamp + "_rhythm.wav");
 
     const bool ok = mixWriter.start (fMix, sampleRate)
                  && chordWriter.start (fChords, sampleRate)
-                 && arpWriter.start (fArp, sampleRate);
-    if (! ok) { mixWriter.stop(); chordWriter.stop(); arpWriter.stop(); return; }
+                 && arpWriter.start (fArp, sampleRate)
+                 && rhythmWriter.start (fRhy, sampleRate);
+    if (! ok) { mixWriter.stop(); chordWriter.stop(); arpWriter.stop(); rhythmWriter.stop(); return; }
 
-    lastTake = { fMix.getFullPathName(), fChords.getFullPathName(), fArp.getFullPathName() };
+    lastTake = { fMix.getFullPathName(), fChords.getFullPathName(), fArp.getFullPathName(), fRhy.getFullPathName() };
     recordedSamples = 0;
     recording = true;
 }
@@ -339,7 +408,7 @@ void OmniChordProcessor::startRecording()
 void OmniChordProcessor::stopRecording()
 {
     recording = false;
-    mixWriter.stop(); chordWriter.stop(); arpWriter.stop();
+    mixWriter.stop(); chordWriter.stop(); arpWriter.stop(); rhythmWriter.stop();
 }
 
 // ------------------------------------------------------------------ état
