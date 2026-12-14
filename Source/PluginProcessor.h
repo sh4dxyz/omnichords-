@@ -92,6 +92,15 @@ public:
 
     // État lu par l'interface (réagit aussi aux notes MIDI venant de FL)
     std::atomic<int>      uiChordCell { -1 };  // 0..35 = ligne * 12 + colonne, -1 = aucun accord
+    // Forme d'onde (crêtes) du dernier enregistrement, pour l'affichage
+    static constexpr int kWaveBins = 256;
+    int getWavePeaks (float* dest, int maxBins) const
+    {
+        const int n = juce::jmin (waveCount.load(), maxBins, kWaveBins);
+        for (int i = 0; i < n; ++i) dest[i] = wavePeaks[i].load (std::memory_order_relaxed);
+        return n;
+    }
+
     std::atomic<uint32_t> uiStrumMask { 0 };   // bit k = touche k de la strumplate jouée depuis la dernière lecture
 
 private:
@@ -141,6 +150,12 @@ private:
     std::atomic<bool> recording { false };
     std::atomic<juce::int64> recordedSamples { 0 };
     juce::StringArray lastTake;
+
+    void pushWave (const juce::AudioBuffer<float>& b, int numSamples);
+    std::atomic<float> wavePeaks[kWaveBins];
+    std::atomic<int> waveCount { 0 };
+    int waveBinSamples = 2048, waveAccN = 0;
+    float waveAccPeak = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OmniChordProcessor)
 };

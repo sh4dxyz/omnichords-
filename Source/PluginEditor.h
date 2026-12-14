@@ -101,8 +101,24 @@ class DragHandle : public juce::Component
 {
 public:
     std::function<juce::StringArray()> getFiles;
+    OmniChordProcessor* proc = nullptr;
+    int lastCount = -1;
     void paint (juce::Graphics&) override;
     void mouseDrag (const juce::MouseEvent& e) override;
+};
+
+// Petite signature cliquable (lien SoundCloud).
+class CreditLink : public juce::Component
+{
+public:
+    CreditLink() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { over = false; repaint(); }
+
+private:
+    bool over = false;
 };
 
 class OmniChordEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -132,6 +148,7 @@ private:
     void paintBody (juce::Graphics&);
 
     int tick = 0;
+    bool wasRec = false;
     bool kbChord[36] {};
     bool kbNum[16] {};
     bool kbTop[12] {};
@@ -152,6 +169,7 @@ private:
     ChordGrid grid;
     StrumPlate plate;
     DragHandle dragHandle;
+    CreditLink credit;
 
     Knob kAttack, kRelease, kCutoff, kDetune, kReverb, kDecay, kTone, kOctave, kRange;
 

@@ -491,13 +491,62 @@ void DragHandle::paint (Graphics& g)
     auto r = getLocalBounds().toFloat().reduced (1.0f);
     g.setColour (Colour (0xffe1dccc));
     g.fillRoundedRectangle (r, 5.0f);
+
+    float peaks[OmniChordProcessor::kWaveBins];
+    const int n = proc != nullptr ? proc->getWavePeaks (peaks, OmniChordProcessor::kWaveBins) : 0;
+    lastCount = n;
+
+    if (n > 0)
+    {
+        float mx = 0.08f;
+        for (int i = 0; i < n; ++i) mx = jmax (mx, peaks[i]);
+        const auto wr = r.reduced (6.0f, 3.0f);
+        const float cy = wr.getCentreY(), half = wr.getHeight() * 0.5f;
+        const bool rec = proc->isRecording();
+        // la forme d'onde grandit de gauche à droite pendant l'enregistrement
+        const float barW = wr.getWidth() / (float) OmniChordProcessor::kWaveBins;
+        const float step = rec ? barW : wr.getWidth() / (float) n;
+        for (int i = 0; i < n; ++i)
+        {
+            const float h = jmax (0.8f, (peaks[i] / mx) * half);
+            g.setColour (kNavy.withAlpha (0.8f));
+            g.fillRect (Rectangle<float> (wr.getX() + (float) i * step, cy - h, jmax (1.0f, step * 0.8f), h * 2.0f));
+        }
+        if (rec)
+        {
+            g.setColour (Colour (0xffd23a3a));
+            g.fillEllipse (r.getRight() - 11.0f, r.getY() + 4.0f, 6.0f, 6.0f);
+        }
+        g.setColour (kNavy.withAlpha (0.55f));
+        g.setFont (Font (7.0f, Font::bold));
+        g.drawText ("DRAG > FL STUDIO", r.reduced (6.0f, 1.0f).toNearestInt(), Justification::topLeft, false);
+    }
+    else
+    {
+        g.setColour (kNavy);
+        g.setFont (Font (jmax (7.5f, r.getHeight() * 0.40f), Font::bold));
+        g.drawText ("DRAG LAST TAKE > FL STUDIO", getLocalBounds(), Justification::centred);
+    }
+
     g.setColour (Colours::black.withAlpha (0.12f));
     g.drawRoundedRectangle (r.translated (0.0f, 1.0f), 5.0f, 1.0f);
     g.setColour (kNavy.withAlpha (0.7f));
     g.drawRoundedRectangle (r, 5.0f, 1.0f);
-    g.setColour (kNavy);
-    g.setFont (Font (jmax (7.5f, r.getHeight() * 0.40f), Font::bold));
-    g.drawText ("DRAG LAST TAKE > FL STUDIO", getLocalBounds(), Justification::centred);
+}
+
+// ============================================================ CreditLink
+
+void CreditLink::paint (Graphics& g)
+{
+    g.setColour (kNavy.withAlpha (over ? 0.85f : 0.42f));
+    g.setFont (Font (9.0f, over ? Font::underlined : Font::plain));
+    g.drawText (String (CharPointer_UTF8 ("\xc2\xa9 Cr\xc3\xa9\xc3\xa9 par Ytus")), getLocalBounds(), Justification::centred, false);
+}
+
+void CreditLink::mouseUp (const MouseEvent& e)
+{
+    if (getLocalBounds().contains (e.getPosition()))
+        URL ("https://soundcloud.com/ytusprod").launchInDefaultBrowser();
 }
 
 void DragHandle::mouseDrag (const MouseEvent& e)
@@ -611,8 +660,9 @@ OmniChordEditor::OmniChordEditor (OmniChordProcessor& p)
         f.startAsProcess();
     };
     dragHandle.getFiles = [this] { return proc.getLastTake(); };
+    dragHandle.proc = &proc;
 
-    for (auto* c : std::initializer_list<Component*> { &grid, &plate, &dragHandle, &memoryBtn,
+    for (auto* c : std::initializer_list<Component*> { &grid, &plate, &dragHandle, &credit, &memoryBtn,
                                                        &harpMinus, &harpPlus, &chordMinus, &chordPlus,
                                                        &tempoMinus, &tempoPlus, &rhyMinus, &rhyPlus,
                                                        &harpReadout, &chordReadout, &tempoReadout, &rhyReadout,
@@ -770,6 +820,11 @@ void OmniChordEditor::timerCallback()
     }
 
     if (++tick % 6 == 0) updateRecordUi();
+    {
+        const bool rec = proc.isRecording();
+        if (rec || wasRec) if (tick % 3 == 0 || ! rec) dragHandle.repaint();
+        wasRec = rec;
+    }
 }
 
 void OmniChordEditor::updateRecordUi()
@@ -800,6 +855,7 @@ void OmniChordEditor::resized()
     place (grid, 258.0f, 166.0f, ChordGrid::kRefW, ChordGrid::kRefH);
     place (plate, 781.0f, 90.0f, StrumPlate::kRefW, StrumPlate::kRefH);
     place (dragHandle, 520.0f, 404.0f, 220.0f, 24.0f);
+    place (credit, 360.0f, 512.0f, 160.0f, 14.0f);
 
     place (memoryBtn, 212.0f, 100.0f, 26.0f, 32.0f);
     place (harpMinus, 54.0f, 156.0f, 20.0f, 22.0f);   place (harpReadout, 76.0f, 158.0f, 30.0f, 18.0f);   place (harpPlus, 108.0f, 156.0f, 20.0f, 22.0f);

@@ -379,7 +379,30 @@ void OmniChordProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
         chordWriter.write (chordBuf.getArrayOfReadPointers(), n);
         arpWriter.write   (arpBuf.getArrayOfReadPointers(), n);
         rhythmWriter.write (rhyBuf.getArrayOfReadPointers(), n);
+        pushWave (mixBuf, n);
         recordedSamples += n;
+    }
+}
+
+void OmniChordProcessor::pushWave (const AudioBuffer<float>& b, int numSamples)
+{
+    const int chs = jmin (2, b.getNumChannels());
+    for (int i = 0; i < numSamples; ++i)
+    {
+        for (int ch = 0; ch < chs; ++ch) waveAccPeak = jmax (waveAccPeak, std::abs (b.getSample (ch, i)));
+        if (++waveAccN < waveBinSamples) continue;
+
+        int c = waveCount.load();
+        if (c >= kWaveBins) // plein : on fusionne les barres deux par deux
+        {
+            for (int k = 0; k < kWaveBins / 2; ++k)
+                wavePeaks[k].store (jmax (wavePeaks[2 * k].load(), wavePeaks[2 * k + 1].load()));
+            c = kWaveBins / 2;
+            waveBinSamples *= 2;
+        }
+        wavePeaks[c].store (waveAccPeak);
+        waveCount.store (c + 1);
+        waveAccN = 0; waveAccPeak = 0.0f;
     }
 }
 
@@ -409,6 +432,8 @@ void OmniChordProcessor::startRecording()
 
     lastTake = { fMix.getFullPathName(), fChords.getFullPathName(), fArp.getFullPathName(), fRhy.getFullPathName() };
     recordedSamples = 0;
+    waveCount = 0; waveBinSamples = 2048; waveAccN = 0; waveAccPeak = 0.0f;
+    for (auto& w : wavePeaks) w.store (0.0f);
     recording = true;
 }
 
