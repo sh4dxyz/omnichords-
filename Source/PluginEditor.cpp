@@ -91,8 +91,8 @@ Path makeSpeakerPath()
     Path sp;
     sp.startNewSubPath (936.0f, 96.0f);
     sp.lineTo (1105.0f, 142.0f);
-    sp.quadTo (1176.0f, 162.0f, 1177.0f, 232.0f);
-    sp.quadTo (1174.0f, 282.0f, 1140.0f, 300.0f);
+    sp.quadraticTo (1176.0f, 162.0f, 1177.0f, 232.0f);
+    sp.quadraticTo (1174.0f, 282.0f, 1140.0f, 300.0f);
     sp.lineTo (936.0f, 406.0f);
     sp.closeSubPath();
     return sp;
