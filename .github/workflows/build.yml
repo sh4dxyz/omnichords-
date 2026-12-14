@@ -25,13 +25,13 @@ jobs:
           path: OmniChordFL-Windows.zip
 
   macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Configure
         run: |
           cmake --version
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > cfg.log 2>&1 || { echo "::error::$(tail -n 25 cfg.log | tr '\n' '|')"; exit 1; }
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 > cfg.log 2>&1 || { echo "::error::$(tail -n 25 cfg.log | tr '\n' '|')"; exit 1; }
       - name: Build
         run: cmake --build build --config Release --target OmniChordFL_VST3 --parallel
       - name: Make .pkg installer
